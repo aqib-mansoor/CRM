@@ -1,0 +1,47 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Cormorant+Garamond:ital,wght@1,500;1,600&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-serif: "Cormorant Garamond", serif;
+
+  --color-bg: #F8FAFC;
+  --color-surface: #FFFFFF;
+  --color-ink: #0F172A;
+  --color-line: #E2E8F0;
+  
+  --color-primary: #6366F1;
+  --color-primary-hover: #4F46E5;
+  
+  --color-success: #10B981;
+  --color-warning: #F59E0B;
+  --color-danger: #EF4444;
+  --color-info: #3B82F6;
+}
+
+@layer base {
+  body {
+    @apply bg-bg text-ink font-sans antialiased;
+  }
+}
+
+.data-row {
+  @apply transition-all duration-200 cursor-pointer border-b border-line/50 hover:bg-slate-50 border-l-4 border-l-transparent;
+}
+
+.data-row.selected {
+  @apply bg-primary/5 border-l-primary;
+}
+
+.col-header {
+  @apply font-sans font-bold text-[10px] text-slate-400 uppercase tracking-widest py-3 px-4;
+}
+
+.data-value {
+  @apply text-sm py-4 px-4;
+}
+
+.status-badge {
+  @apply px-2 py-0.5 text-[10px] font-bold uppercase rounded-full border;
+}

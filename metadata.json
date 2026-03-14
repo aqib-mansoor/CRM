@@ -1,0 +1,5 @@
+{
+  "name": "Vertex CRM: The Offline-First Workspace",
+  "description": "A professional-grade sales tool with offline-first persistence, advanced filtering, schema migrations, and soft-delete capabilities.",
+  "requestFramePermissions": []
+}
