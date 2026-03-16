@@ -33,7 +33,12 @@ import {
   Phone,
   MapPin,
   Briefcase,
-  User as UserIcon
+  User,
+  Edit3,
+  Calendar,
+  Check,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { useCRM } from './hooks/useCRM';
 import { Lead, LeadStatus, Activity, Task, Customer } from './types';
@@ -64,6 +69,7 @@ export default function App() {
     state, 
     customers,
     activeViewId, 
+    activeView,
     setActiveViewId, 
     filteredLeads, 
     addLead, 
@@ -77,6 +83,7 @@ export default function App() {
     bulkDeleteLeads,
     addTask,
     toggleTask,
+    deleteTask,
     addCustomer,
     updateCustomer,
     softDeleteCustomer,
@@ -92,10 +99,12 @@ export default function App() {
   const [isAddingView, setIsAddingView] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [confirmation, setConfirmation] = useState<{ id: string | string[]; type: 'delete-lead' | 'delete-view' | 'restore-lead' | 'bulk-delete' | 'delete-customer'; name: string } | null>(null);
+  const [showStats, setShowStats] = useState(true);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'table' | 'kanban' | 'insights' | 'customers'>('table');
   const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
   const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [newTaskDueDate, setNewTaskDueDate] = useState('');
   const [isEditing, setIsEditing] = useState(false);
   const [editDraft, setEditDraft] = useState<Partial<Lead> | null>(null);
   const [customerEditDraft, setCustomerEditDraft] = useState<Partial<Customer> | null>(null);
@@ -180,6 +189,10 @@ export default function App() {
     }
   };
 
+  const isOverdue = (date: string) => {
+    return new Date(date) < new Date(new Date().setHours(0, 0, 0, 0));
+  };
+
   const handleExportCSV = () => {
     try {
       const csv = Papa.unparse(state.leads);
@@ -239,44 +252,9 @@ export default function App() {
     `${l.firstName} ${l.lastName} ${l.company} ${l.email}`.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
-  if (authLoading || crmLoading) {
-    return (
-      <div className="min-h-screen bg-[#E4E3E0] flex items-center justify-center">
-        <Loader2 className="animate-spin opacity-20" size={40} />
-      </div>
-    );
-  }
-
-  if (!user) {
-    return (
-      <>
-        <AuthScreen />
-        <Toaster position="top-right" expand={false} richColors />
-      </>
-    );
-  }
-
-  const stats = {
-    totalValue: displayedLeads.reduce((sum, l) => sum + l.value, 0),
-    avgValue: displayedLeads.length ? displayedLeads.reduce((sum, l) => sum + l.value, 0) / displayedLeads.length : 0,
-    wonCount: displayedLeads.filter(l => l.status === 'Closed Won').length,
-    conversionRate: displayedLeads.length ? (displayedLeads.filter(l => l.status === 'Closed Won').length / displayedLeads.length) * 100 : 0
-  };
-
-  const toggleLeadSelection = (id: string) => {
-    setSelectedLeadIds(prev => 
-      prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]
-    );
-  };
-
-  const handleBulkDelete = () => {
-    if (selectedLeadIds.length === 0) return;
-    setConfirmation({
-      id: selectedLeadIds,
-      type: 'bulk-delete',
-      name: `${selectedLeadIds.length} selected leads`
-    });
-  };
+  const displayedCustomers = customers.filter(c => 
+    `${c.firstName} ${c.lastName} ${c.company} ${c.email}`.toLowerCase().includes(searchTerm.toLowerCase())
+  );
 
   const chartData = useMemo(() => {
     const statusCounts = displayedLeads.reduce((acc, lead) => {
@@ -294,6 +272,56 @@ export default function App() {
       value: displayedLeads.filter(l => l.status === stage).reduce((sum, l) => sum + l.value, 0)
     }));
   }, [displayedLeads]);
+
+  const stats = useMemo(() => {
+    const leadStats = {
+      totalValue: displayedLeads.reduce((sum, l) => sum + l.value, 0),
+      avgValue: displayedLeads.length ? displayedLeads.reduce((sum, l) => sum + l.value, 0) / displayedLeads.length : 0,
+      wonCount: displayedLeads.filter(l => l.status === 'Closed Won').length,
+      conversionRate: displayedLeads.length ? (displayedLeads.filter(l => l.status === 'Closed Won').length / displayedLeads.length) * 100 : 0
+    };
+
+    const customerStats = {
+      totalSpend: customers.reduce((sum, c) => sum + c.totalSpend, 0),
+      activeCount: customers.filter(c => c.status === 'active').length,
+      avgSpend: customers.length ? customers.reduce((sum, c) => sum + c.totalSpend, 0) / customers.length : 0,
+      totalCount: customers.length
+    };
+
+    return { leads: leadStats, customers: customerStats };
+  }, [displayedLeads, customers]);
+
+  if (authLoading || crmLoading) {
+    return (
+      <div className="min-h-screen bg-[#E4E3E0] flex items-center justify-center">
+        <Loader2 className="animate-spin opacity-20" size={40} />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <>
+        <AuthScreen />
+        <Toaster position="top-right" expand={false} richColors />
+      </>
+    );
+  }
+
+  const toggleLeadSelection = (id: string) => {
+    setSelectedLeadIds(prev => 
+      prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]
+    );
+  };
+
+  const handleBulkDelete = () => {
+    if (selectedLeadIds.length === 0) return;
+    setConfirmation({
+      id: selectedLeadIds,
+      type: 'bulk-delete',
+      name: `${selectedLeadIds.length} selected leads`
+    });
+  };
 
   const COLORS = ['#141414', '#333333', '#555555', '#777777', '#999999', '#bbbbbb'];
 
@@ -321,85 +349,88 @@ export default function App() {
 
       {/* Sidebar */}
       <aside className={cn(
-        "fixed inset-y-0 left-0 z-50 w-64 border-r border-line flex flex-col bg-bg transition-transform duration-300 lg:relative lg:translate-x-0",
+        "fixed inset-y-0 left-0 z-50 w-72 border-r border-line flex flex-col bg-surface transition-transform duration-300 lg:relative lg:translate-x-0 shadow-xl lg:shadow-none",
         isSidebarOpen ? "translate-x-0" : "-translate-x-full"
       )}>
-        <div className="p-6 border-b border-line">
-          <h1 className="text-xl font-bold tracking-tighter flex items-center gap-2">
-            <div className="w-6 h-6 bg-ink text-bg flex items-center justify-center text-xs">V</div>
-            VERTEX CRM
+        <div className="p-8 border-b border-line">
+          <h1 className="text-2xl font-bold tracking-tighter flex items-center gap-3 text-primary">
+            <div className="w-8 h-8 bg-primary text-white flex items-center justify-center rounded-xl text-sm font-black shadow-lg shadow-primary/30">V</div>
+            VERTEX
           </h1>
-          <p className="text-[10px] opacity-50 mt-1 font-mono uppercase tracking-widest">Offline-First Workspace</p>
+          <p className="text-[10px] text-slate-400 mt-2 font-mono uppercase tracking-[0.2em] font-bold">CRM Workspace</p>
         </div>
 
-        <nav className="flex-1 overflow-y-auto p-4 space-y-8">
+        <nav className="flex-1 overflow-y-auto p-6 space-y-8">
           <div>
-            <h2 className="col-header px-2 mb-2">Workspace</h2>
-            <div className="space-y-1">
+            <h2 className="text-[10px] uppercase font-bold tracking-widest text-slate-400 px-3 mb-4">Main Menu</h2>
+            <div className="space-y-1.5">
               <button
                 onClick={() => {
+                  setViewMode('table');
                   setActiveViewId('all');
                   setIsSidebarOpen(false);
                 }}
                 className={cn(
-                  "w-full flex items-center gap-3 px-3 py-2 text-sm transition-all duration-200",
-                  activeViewId === 'all' 
-                    ? "bg-ink text-bg shadow-[4px_4px_0px_0px_rgba(20,20,20,0.2)]" 
-                    : "hover:bg-ink/5 hover:translate-x-1"
+                  "w-full flex items-center gap-3 px-4 py-3 text-sm font-medium rounded-xl transition-all duration-200",
+                  viewMode === 'table' && activeViewId === 'all' 
+                    ? "bg-primary text-white shadow-lg shadow-primary/20" 
+                    : "text-slate-600 hover:bg-slate-100"
                 )}
               >
-                <Users size={16} />
+                <Users size={18} />
                 <span>Leads</span>
               </button>
               <button
                 onClick={() => {
+                  setViewMode('customers');
                   setActiveViewId('customers');
                   setIsSidebarOpen(false);
                 }}
                 className={cn(
-                  "w-full flex items-center gap-3 px-3 py-2 text-sm transition-all duration-200",
-                  activeViewId === 'customers' 
-                    ? "bg-ink text-bg shadow-[4px_4px_0px_0px_rgba(20,20,20,0.2)]" 
-                    : "hover:bg-ink/5 hover:translate-x-1"
+                  "w-full flex items-center gap-3 px-4 py-3 text-sm font-medium rounded-xl transition-all duration-200",
+                  viewMode === 'customers' 
+                    ? "bg-primary text-white shadow-lg shadow-primary/20" 
+                    : "text-slate-600 hover:bg-slate-100"
                 )}
               >
-                <Target size={16} />
+                <Target size={18} />
                 <span>Customers</span>
               </button>
             </div>
           </div>
 
           <div>
-            <div className="flex items-center justify-between mb-2">
-              <h2 className="col-header px-2">Views</h2>
+            <div className="flex items-center justify-between px-3 mb-4">
+              <h2 className="text-[10px] uppercase font-bold tracking-widest text-slate-400">Smart Views</h2>
               <button 
                 onClick={() => {
                   setIsAddingView(true);
                   setNewViewName('');
                   setNewViewFilters([]);
                 }}
-                className="p-1 hover:bg-ink hover:text-bg transition-colors"
+                className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-400 hover:text-primary transition-all"
                 title="Create Smart View"
               >
-                <Plus size={12} />
+                <Plus size={14} />
               </button>
             </div>
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               {state.smartViews.map(view => (
                 <div key={view.id} className="group relative">
                   <button
                     onClick={() => {
+                      setViewMode('table');
                       setActiveViewId(view.id);
                       setIsSidebarOpen(false);
                     }}
                     className={cn(
-                      "w-full flex items-center gap-3 px-3 py-2 text-sm transition-all duration-200",
-                      activeViewId === view.id 
-                        ? "bg-ink text-bg shadow-[4px_4px_0px_0px_rgba(20,20,20,0.2)]" 
-                        : "hover:bg-ink/5 hover:translate-x-1"
+                      "w-full flex items-center gap-3 px-4 py-3 text-sm font-medium rounded-xl transition-all duration-200",
+                      viewMode === 'table' && activeViewId === view.id 
+                        ? "bg-primary/10 text-primary" 
+                        : "text-slate-600 hover:bg-slate-100"
                     )}
                   >
-                    <LayoutDashboard size={16} />
+                    <LayoutDashboard size={18} className={activeViewId === view.id ? "text-primary" : "text-slate-400"} />
                     <span className="flex-1 text-left truncate">{view.name}</span>
                   </button>
                   {view.id !== 'all' && view.id !== 'high-value' && userRole === 'admin' && (
@@ -408,9 +439,9 @@ export default function App() {
                         e.stopPropagation(); 
                         setConfirmation({ id: view.id, type: 'delete-view', name: view.name });
                       }}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 opacity-0 group-hover:opacity-100 hover:text-red-500 transition-all"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 opacity-0 group-hover:opacity-100 text-slate-400 hover:text-danger transition-all"
                     >
-                      <X size={12} />
+                      <X size={14} />
                     </button>
                   )}
                 </div>
@@ -419,166 +450,285 @@ export default function App() {
           </div>
 
           <div>
-            <h2 className="col-header px-2 mb-2">System</h2>
-            <div className="space-y-1">
+            <h2 className="text-[10px] uppercase font-bold tracking-widest text-slate-400 px-3 mb-4">Maintenance</h2>
+            <div className="space-y-1.5">
               <button
                 onClick={() => {
+                  setViewMode('table');
                   setActiveViewId('trash');
                   setIsSidebarOpen(false);
                 }}
                 className={cn(
-                  "w-full flex items-center gap-3 px-3 py-2 text-sm transition-all duration-200",
-                  activeViewId === 'trash' 
-                    ? "bg-ink text-bg shadow-[4px_4px_0px_0px_rgba(20,20,20,0.2)]" 
-                    : "hover:bg-ink/5 hover:translate-x-1"
+                  "w-full flex items-center gap-3 px-4 py-3 text-sm font-medium rounded-xl transition-all duration-200",
+                  viewMode === 'table' && activeViewId === 'trash' 
+                    ? "bg-danger/10 text-danger" 
+                    : "text-slate-600 hover:bg-slate-100"
                 )}
               >
-                <Trash2 size={16} />
+                <Trash2 size={18} />
                 <span>Trash Can</span>
-              </button>
-              <button className="w-full flex items-center gap-3 px-3 py-2 text-sm hover:bg-ink/5 transition-colors">
-                <Settings size={16} />
-                <span>Settings</span>
               </button>
             </div>
           </div>
         </nav>
 
-        <div className="p-4 border-t border-line space-y-2">
-          <button 
-            onClick={handleExportCSV}
-            disabled={userRole !== 'admin'}
-            className="w-full flex items-center justify-center gap-2 py-2 text-xs border border-line hover:bg-ink hover:text-bg transition-all disabled:opacity-30 disabled:cursor-not-allowed"
-          >
-            <Download size={14} /> EXPORT CSV
-          </button>
-          <label className={cn(
-            "w-full flex items-center justify-center gap-2 py-2 text-xs border border-line transition-all cursor-pointer",
-            userRole === 'admin' ? "hover:bg-ink hover:text-bg" : "opacity-30 cursor-not-allowed"
-          )}>
-            <Upload size={14} /> IMPORT CSV
-            <input 
-              type="file" 
-              accept=".csv" 
-              className="hidden" 
-              onChange={handleImportCSV} 
-              disabled={userRole !== 'admin'}
-            />
-          </label>
-        </div>
-
-        <div className="p-4 border-t border-line space-y-4">
-          <div className="space-y-2">
-            <div className="flex items-center gap-3 px-2 mb-2">
-              <div className="w-8 h-8 bg-ink text-bg flex items-center justify-center text-xs font-bold">
-                {profile?.displayName?.charAt(0) || profile?.email.charAt(0).toUpperCase()}
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-bold truncate">{profile?.displayName || 'User'}</p>
-                <p className="text-[10px] opacity-40 uppercase tracking-widest font-bold">{profile?.role}</p>
-              </div>
+        <div className="p-6 border-t border-line bg-slate-50/50">
+          <div className="flex items-center gap-4 mb-6">
+            <div className="w-10 h-10 bg-primary/10 text-primary flex items-center justify-center rounded-xl text-sm font-bold border border-primary/20">
+              {profile?.displayName?.charAt(0) || profile?.email.charAt(0).toUpperCase()}
             </div>
-            <button 
-              onClick={() => logout()}
-              className="w-full flex items-center justify-center gap-2 py-2 text-xs border border-line hover:bg-red-600 hover:text-white transition-all"
-            >
-              <LogOut size={14} /> LOGOUT
-            </button>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-bold text-slate-900 truncate">{profile?.displayName || 'User'}</p>
+              <p className="text-[10px] text-slate-400 uppercase tracking-widest font-bold">{profile?.role}</p>
+            </div>
           </div>
+          <div className="grid grid-cols-2 gap-2 mb-4">
+            <button 
+              onClick={handleExportCSV}
+              disabled={userRole !== 'admin'}
+              className="flex items-center justify-center gap-2 py-2 text-[10px] font-bold uppercase tracking-wider border border-line rounded-lg hover:bg-slate-100 transition-all disabled:opacity-30"
+            >
+              <Download size={12} /> Export
+            </button>
+            <label className={cn(
+              "flex items-center justify-center gap-2 py-2 text-[10px] font-bold uppercase tracking-wider border border-line rounded-lg transition-all cursor-pointer",
+              userRole === 'admin' ? "hover:bg-slate-100" : "opacity-30 cursor-not-allowed"
+            )}>
+              <Upload size={12} /> Import
+              <input 
+                type="file" 
+                accept=".csv" 
+                className="hidden" 
+                onChange={handleImportCSV} 
+                disabled={userRole !== 'admin'}
+              />
+            </label>
+          </div>
+          <button 
+            onClick={() => logout()}
+            className="w-full flex items-center justify-center gap-2 py-3 text-xs font-bold uppercase tracking-widest text-danger border border-danger/20 rounded-xl hover:bg-danger hover:text-white transition-all"
+          >
+            <LogOut size={14} /> Logout
+          </button>
         </div>
       </aside>
 
       {/* Main Content */}
       <main className="flex-1 flex flex-col overflow-hidden w-full">
-        <header className="h-16 border-b border-line flex items-center justify-between px-4 lg:px-6 bg-bg/80 backdrop-blur-md z-10 shadow-sm">
-          <div className="flex items-center gap-3 flex-1 max-w-xl">
+        <header className="h-20 border-b border-line flex items-center justify-between px-6 lg:px-8 bg-surface/80 backdrop-blur-md z-10 sticky top-0">
+          <div className="flex items-center gap-4 flex-1 max-w-2xl">
             <button 
               onClick={() => setIsSidebarOpen(true)}
-              className="p-2 hover:bg-ink/5 lg:hidden"
+              className="p-2 hover:bg-slate-100 rounded-lg lg:hidden transition-colors"
             >
               <Menu size={20} />
             </button>
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 opacity-30" size={16} />
+            <div className="hidden lg:flex flex-col mr-4">
+              <h1 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
+                {viewMode === 'customers' ? 'Customers' : activeView?.name || 'Leads'}
+              </h1>
+              <div className="flex items-center gap-2">
+                <p className="text-[10px] text-slate-500 font-medium uppercase tracking-tight">
+                  {viewMode === 'customers' ? `${displayedCustomers.length} Total` : `${displayedLeads.length} Leads`}
+                </p>
+                {viewMode === 'table' && activeViewId !== 'all' && activeViewId !== 'trash' && (
+                  <span className="flex items-center gap-1 px-1.5 py-0.5 bg-primary/10 text-primary text-[9px] font-bold rounded uppercase tracking-tighter">
+                    <Filter size={8} /> Filtered
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="relative flex-1 group">
+              <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-primary transition-colors" size={18} />
               <input 
                 type="text" 
-                placeholder="Search leads, companies, emails..."
-                className="w-full pl-10 pr-4 py-2 bg-transparent border-b border-line/20 focus:border-line outline-none text-sm transition-colors"
+                placeholder={viewMode === 'customers' ? "Search customers..." : "Search leads, companies..."}
+                className="w-full pl-12 pr-4 py-2.5 bg-slate-100/50 border border-transparent focus:border-primary/30 focus:bg-surface rounded-xl outline-none text-sm transition-all"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <div className="hidden sm:flex bg-ink/5 p-1 rounded-none border border-line mr-2">
+          <div className="flex items-center gap-4 ml-4">
+            {viewMode !== 'customers' && (
+              <div className="hidden sm:flex bg-slate-100 p-1 rounded-xl border border-line">
+                <button 
+                  onClick={() => setViewMode('table')}
+                  className={cn(
+                    "p-2 rounded-lg transition-all",
+                    viewMode === 'table' ? "bg-surface text-primary shadow-sm" : "text-slate-500 hover:text-ink"
+                  )}
+                  title="Table View"
+                >
+                  <TableIcon size={16} />
+                </button>
+                <button 
+                  onClick={() => setViewMode('kanban')}
+                  className={cn(
+                    "p-2 rounded-lg transition-all",
+                    viewMode === 'kanban' ? "bg-surface text-primary shadow-sm" : "text-slate-500 hover:text-ink"
+                  )}
+                  title="Kanban Board"
+                >
+                  <Trello size={16} />
+                </button>
+                <button 
+                  onClick={() => setViewMode('insights')}
+                  className={cn(
+                    "p-2 rounded-lg transition-all",
+                    viewMode === 'insights' ? "bg-surface text-primary shadow-sm" : "text-slate-500 hover:text-ink"
+                  )}
+                  title="Insights"
+                >
+                  <PieChartIcon size={16} />
+                </button>
+              </div>
+            )}
+            <div className="flex bg-slate-100 p-1 rounded-xl border border-line">
               <button 
-                onClick={() => setViewMode('table')}
+                onClick={() => setShowStats(!showStats)}
                 className={cn(
-                  "p-1.5 transition-all",
-                  viewMode === 'table' ? "bg-ink text-bg" : "hover:bg-ink/10"
+                  "p-2 rounded-lg transition-all",
+                  showStats ? "bg-surface text-primary shadow-sm" : "text-slate-500 hover:text-ink"
                 )}
+                title={showStats ? "Hide Stats" : "Show Stats"}
               >
-                <TableIcon size={14} />
-              </button>
-              <button 
-                onClick={() => setViewMode('kanban')}
-                className={cn(
-                  "p-1.5 transition-all",
-                  viewMode === 'kanban' ? "bg-ink text-bg" : "hover:bg-ink/10"
-                )}
-              >
-                <Trello size={14} />
-              </button>
-              <button 
-                onClick={() => setViewMode('insights')}
-                className={cn(
-                  "p-1.5 transition-all",
-                  viewMode === 'insights' ? "bg-ink text-bg" : "hover:bg-ink/10"
-                )}
-              >
-                <PieChartIcon size={14} />
+                {showStats ? <Eye size={16} /> : <EyeOff size={16} />}
               </button>
             </div>
             <button 
-              onClick={() => setIsAddingLead(true)}
-              className="flex items-center gap-2 bg-ink text-bg px-4 py-2 text-sm font-bold hover:opacity-90 transition-all active:scale-95 shadow-[4px_4px_0px_0px_rgba(20,20,20,0.2)]"
+              onClick={() => viewMode === 'customers' ? setIsAddingCustomer(true) : setIsAddingLead(true)}
+              className="flex items-center gap-2 bg-primary text-white px-5 py-2.5 text-sm font-semibold rounded-xl hover:bg-primary-hover transition-all active:scale-95 shadow-lg shadow-primary/20"
             >
-              <Plus size={16} /> NEW LEAD
+              <Plus size={18} /> <span className="hidden md:inline">{viewMode === 'customers' ? 'NEW CUSTOMER' : 'NEW LEAD'}</span>
             </button>
           </div>
         </header>
 
         {/* Dashboard Stats */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 border-b border-line bg-bg/30">
-          <div className="p-4 border-r border-line">
-            <div className="flex items-center gap-2 opacity-40 mb-1">
-              <DollarSign size={12} />
-              <span className="text-[10px] uppercase font-bold tracking-widest">Pipeline Value</span>
+        {showStats && (
+          <div className="p-6 lg:p-8 bg-bg/50 border-b border-line">
+            <div className="mb-6 flex justify-between items-end">
+              <div>
+                <h2 className="text-2xl font-bold tracking-tight text-slate-900">
+                  Good {new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 18 ? 'afternoon' : 'evening'}, {profile?.displayName?.split(' ')[0] || 'User'}
+                </h2>
+                <p className="text-sm text-slate-500 mt-1">
+                  {viewMode === 'customers' 
+                    ? "Here's an overview of your customer base." 
+                    : `Viewing ${activeView?.name || 'Leads'} performance metrics.`}
+                </p>
+              </div>
+              <div className="text-[10px] font-mono uppercase tracking-widest opacity-30">
+                Updated {format(new Date(), 'HH:mm')}
+              </div>
             </div>
-            <div className="text-xl font-mono font-bold">${stats.totalValue.toLocaleString()}</div>
-          </div>
-          <div className="p-4 border-r border-line">
-            <div className="flex items-center gap-2 opacity-40 mb-1">
-              <TrendingUp size={12} />
-              <span className="text-[10px] uppercase font-bold tracking-widest">Avg. Deal</span>
+            
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-6">
+              {viewMode === 'customers' ? (
+                <>
+                  <div className="card p-6 flex items-start justify-between group hover:border-primary/30">
+                    <div>
+                      <p className="text-[11px] uppercase font-bold tracking-wider text-slate-400 mb-2">Total Revenue</p>
+                      <h3 className="text-2xl font-bold text-slate-900">${stats.customers.totalSpend.toLocaleString()}</h3>
+                      <div className="mt-2 flex items-center gap-1 text-[10px] text-emerald-600 font-bold bg-emerald-50 px-2 py-0.5 rounded-full w-fit">
+                        <TrendingUp size={10} /> +8% vs last month
+                      </div>
+                    </div>
+                    <div className="w-10 h-10 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center group-hover:bg-indigo-600 group-hover:text-white transition-all">
+                      <DollarSign size={20} />
+                    </div>
+                  </div>
+                  
+                  <div className="card p-6 flex items-start justify-between group hover:border-primary/30">
+                    <div>
+                      <p className="text-[11px] uppercase font-bold tracking-wider text-slate-400 mb-2">Avg. Customer Value</p>
+                      <h3 className="text-2xl font-bold text-slate-900">${Math.round(stats.customers.avgSpend).toLocaleString()}</h3>
+                      <p className="mt-2 text-[10px] text-slate-400 font-medium">Across {stats.customers.totalCount} accounts</p>
+                    </div>
+                    <div className="w-10 h-10 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center group-hover:bg-blue-600 group-hover:text-white transition-all">
+                      <Briefcase size={20} />
+                    </div>
+                  </div>
+
+                  <div className="card p-6 flex items-start justify-between group hover:border-primary/30">
+                    <div>
+                      <p className="text-[11px] uppercase font-bold tracking-wider text-slate-400 mb-2">Active Clients</p>
+                      <h3 className="text-2xl font-bold text-slate-900">{stats.customers.activeCount}</h3>
+                      <p className="mt-2 text-[10px] text-slate-400 font-medium">Retention rate: 94%</p>
+                    </div>
+                    <div className="w-10 h-10 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center group-hover:bg-emerald-600 group-hover:text-white transition-all">
+                      <CheckCircle2 size={20} />
+                    </div>
+                  </div>
+
+                  <div className="card p-6 flex items-start justify-between group hover:border-primary/30">
+                    <div>
+                      <p className="text-[11px] uppercase font-bold tracking-wider text-slate-400 mb-2">Total Accounts</p>
+                      <h3 className="text-2xl font-bold text-slate-900">{stats.customers.totalCount}</h3>
+                      <div className="mt-2 flex items-center gap-1 text-[10px] text-blue-600 font-bold bg-blue-50 px-2 py-0.5 rounded-full w-fit">
+                        <Users size={10} /> {customers.filter(c => formatDistanceToNow(new Date(c.createdAt)).includes('day')).length} new today
+                      </div>
+                    </div>
+                    <div className="w-10 h-10 bg-amber-50 text-amber-600 rounded-xl flex items-center justify-center group-hover:bg-amber-600 group-hover:text-white transition-all">
+                      <Target size={20} />
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="card p-6 flex items-start justify-between group hover:border-primary/30">
+                    <div>
+                      <p className="text-[11px] uppercase font-bold tracking-wider text-slate-400 mb-2">Pipeline Value</p>
+                      <h3 className="text-2xl font-bold text-slate-900">${stats.leads.totalValue.toLocaleString()}</h3>
+                      <div className="mt-2 flex items-center gap-1 text-[10px] text-emerald-600 font-bold bg-emerald-50 px-2 py-0.5 rounded-full w-fit">
+                        <TrendingUp size={10} /> +12% vs last month
+                      </div>
+                    </div>
+                    <div className="w-10 h-10 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center group-hover:bg-indigo-600 group-hover:text-white transition-all">
+                      <DollarSign size={20} />
+                    </div>
+                  </div>
+                  
+                  <div className="card p-6 flex items-start justify-between group hover:border-primary/30">
+                    <div>
+                      <p className="text-[11px] uppercase font-bold tracking-wider text-slate-400 mb-2">Avg. Deal Size</p>
+                      <h3 className="text-2xl font-bold text-slate-900">${Math.round(stats.leads.avgValue).toLocaleString()}</h3>
+                      <p className="mt-2 text-[10px] text-slate-400 font-medium">Based on {displayedLeads.length} active leads</p>
+                    </div>
+                    <div className="w-10 h-10 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center group-hover:bg-blue-600 group-hover:text-white transition-all">
+                      <Briefcase size={20} />
+                    </div>
+                  </div>
+
+                  <div className="card p-6 flex items-start justify-between group hover:border-primary/30">
+                    <div>
+                      <p className="text-[11px] uppercase font-bold tracking-wider text-slate-400 mb-2">Won Deals</p>
+                      <h3 className="text-2xl font-bold text-slate-900">{stats.leads.wonCount}</h3>
+                      <p className="mt-2 text-[10px] text-slate-400 font-medium">Success rate: {Math.round(stats.leads.conversionRate)}%</p>
+                    </div>
+                    <div className="w-10 h-10 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center group-hover:bg-emerald-600 group-hover:text-white transition-all">
+                      <CheckCircle2 size={20} />
+                    </div>
+                  </div>
+
+                  <div className="card p-6 flex items-start justify-between group hover:border-primary/30">
+                    <div>
+                      <p className="text-[11px] uppercase font-bold tracking-wider text-slate-400 mb-2">Active Leads</p>
+                      <h3 className="text-2xl font-bold text-slate-900">{displayedLeads.length}</h3>
+                      <div className="mt-2 flex items-center gap-1 text-[10px] text-blue-600 font-bold bg-blue-50 px-2 py-0.5 rounded-full w-fit">
+                        <Users size={10} /> {displayedLeads.filter(l => l.status === 'New').length} new this week
+                      </div>
+                    </div>
+                    <div className="w-10 h-10 bg-amber-50 text-amber-600 rounded-xl flex items-center justify-center group-hover:bg-amber-600 group-hover:text-white transition-all">
+                      <Target size={20} />
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
-            <div className="text-xl font-mono font-bold">${Math.round(stats.avgValue).toLocaleString()}</div>
           </div>
-          <div className="p-4 border-r border-line">
-            <div className="flex items-center gap-2 opacity-40 mb-1">
-              <CheckCircle2 size={12} />
-              <span className="text-[10px] uppercase font-bold tracking-widest">Won Deals</span>
-            </div>
-            <div className="text-xl font-mono font-bold">{stats.wonCount}</div>
-          </div>
-          <div className="p-4">
-            <div className="flex items-center gap-2 opacity-40 mb-1">
-              <TrendingUp size={12} />
-              <span className="text-[10px] uppercase font-bold tracking-widest">Conversion</span>
-            </div>
-            <div className="text-xl font-mono font-bold">{Math.round(stats.conversionRate)}%</div>
-          </div>
-        </div>
+        )}
 
         {/* Bulk Actions Bar */}
         <AnimatePresence>
@@ -613,7 +763,7 @@ export default function App() {
         </AnimatePresence>
 
         <div className="flex-1 overflow-auto">
-          {activeViewId === 'customers' ? (
+          {viewMode === 'customers' ? (
             <div className="p-8 space-y-8 max-w-7xl mx-auto">
               <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
                 <div>
@@ -643,7 +793,7 @@ export default function App() {
               </div>
               
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-8">
-                {customers.filter(c => !c.deletedAt).map(customer => (
+                {displayedCustomers.map(customer => (
                   <motion.div 
                     initial={{ opacity: 0, y: 20 }}
                     animate={{ opacity: 1, y: 0 }}
@@ -708,7 +858,7 @@ export default function App() {
                   </motion.div>
                 ))}
                 
-                {customers.filter(c => !c.deletedAt).length === 0 && (
+                {displayedCustomers.length === 0 && (
                   <div className="col-span-full py-20 text-center border-2 border-dashed border-line/20">
                     <Users size={48} className="mx-auto opacity-10 mb-4" />
                     <h3 className="text-lg font-bold opacity-30 uppercase tracking-widest">No customers found</h3>
@@ -782,117 +932,133 @@ export default function App() {
               onStatusChange={updateLead} 
             />
           ) : (
-            <div className="min-w-full inline-block align-middle">
-              <div className="border-b border-line bg-bg sticky top-0 z-10">
-                <div className="grid grid-cols-[40px_40px_1.5fr_1fr_1fr_1fr_60px_80px] items-center">
-                  <div className="col-header">
-                    <input 
-                      type="checkbox" 
-                      className="accent-ink"
-                      checked={selectedLeadIds.length === displayedLeads.length && displayedLeads.length > 0}
-                      onChange={(e) => {
-                        if (e.target.checked) setSelectedLeadIds(displayedLeads.map(l => l.id));
-                        else setSelectedLeadIds([]);
-                      }}
-                    />
+            <div className="px-6 lg:px-8 pb-8">
+              <div className="card overflow-hidden">
+                <div className="min-w-full inline-block align-middle">
+                  <div className="border-b border-line bg-slate-50/50 sticky top-0 z-10">
+                    <div className="grid grid-cols-[48px_1.5fr_100px_80px] sm:grid-cols-[48px_48px_1.5fr_1fr_100px_80px] md:grid-cols-[48px_48px_1.5fr_1fr_1fr_1fr_80px_100px] items-center">
+                      <div className="col-header flex justify-center">
+                        <input 
+                          type="checkbox" 
+                          className="w-4 h-4 rounded border-line text-primary focus:ring-primary"
+                          checked={selectedLeadIds.length === displayedLeads.length && displayedLeads.length > 0}
+                          onChange={(e) => {
+                            if (e.target.checked) setSelectedLeadIds(displayedLeads.map(l => l.id));
+                            else setSelectedLeadIds([]);
+                          }}
+                        />
+                      </div>
+                      <div className="col-header text-center hidden sm:block">#</div>
+                      <div className="col-header">Lead Name</div>
+                      <div className="col-header hidden md:block">Company</div>
+                      <div className="col-header hidden sm:block">Value</div>
+                      <div className="col-header hidden md:block">Status</div>
+                      <div className="col-header text-center">Score</div>
+                      <div className="col-header"></div>
+                    </div>
                   </div>
-                  <div className="col-header">#</div>
-                  <div className="col-header">Lead Name</div>
-                  <div className="col-header hidden md:block">Company</div>
-                  <div className="col-header">Value</div>
-                  <div className="col-header hidden sm:block">Status</div>
-                  <div className="col-header">Score</div>
-                  <div className="col-header"></div>
-                </div>
-              </div>
 
-              <div className="divide-y divide-line/10">
-                <AnimatePresence mode="popLayout">
-                  {displayedLeads.length === 0 ? (
-                    <motion.div 
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      className="p-20 text-center opacity-30 italic font-serif"
-                    >
-                      No leads found in this view.
-                    </motion.div>
-                  ) : (
-                    displayedLeads.map((lead, idx) => (
-                      <motion.div 
-                        layout
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, scale: 0.95 }}
-                        key={lead.id} 
-                        className={cn(
-                          "grid grid-cols-[40px_40px_1.5fr_1fr_1fr_1fr_60px_80px] items-center data-row border-l-2 transition-all duration-200",
-                          selectedLeadId === lead.id ? "bg-ink/5 border-ink" : "border-transparent hover:bg-ink/[0.02]"
-                        )}
-                        onClick={() => setSelectedLeadId(lead.id)}
-                      >
-                        <div className="data-value" onClick={(e) => e.stopPropagation()}>
-                          <input 
-                            type="checkbox" 
-                            className="accent-ink"
-                            checked={selectedLeadIds.includes(lead.id)}
-                            onChange={() => toggleLeadSelection(lead.id)}
-                          />
-                        </div>
-                        <div className="data-value opacity-30">{idx + 1}</div>
-                        <div className="data-value font-bold truncate">
-                          {lead.firstName} {lead.lastName}
-                          <div className="text-[10px] font-normal opacity-50 truncate">{lead.email}</div>
-                        </div>
-                        <div className="data-value hidden md:block truncate">{lead.company}</div>
-                        <div className="data-value font-mono">
-                          ${lead.value.toLocaleString()}
-                        </div>
-                        <div className="data-value hidden sm:block">
-                          <span className={cn(
-                            "px-2 py-0.5 text-[10px] uppercase font-bold border",
-                            lead.status === 'Closed Won' ? "border-emerald-600 text-emerald-600" :
-                            lead.status === 'Closed Lost' ? "border-red-600 text-red-600" :
-                            "border-ink"
-                          )}>
-                            {lead.status}
-                          </span>
-                        </div>
-                        <div className="data-value font-mono font-bold text-xs">
-                          {lead.score}
-                        </div>
-                        <div className="data-value flex justify-end gap-1">
-                          {activeViewId === 'trash' ? (
-                            userRole === 'admin' && (
-                              <button 
-                                onClick={(e) => { 
-                                  e.stopPropagation(); 
-                                  setConfirmation({ id: lead.id, type: 'restore-lead', name: `${lead.firstName} ${lead.lastName}` });
-                                }}
-                                className="p-1.5 hover:bg-ink hover:text-bg transition-all rounded-none"
-                                title="Restore"
-                              >
-                                <Undo2 size={14} />
-                              </button>
-                            )
-                          ) : (
-                            userRole === 'admin' && (
-                              <button 
-                                onClick={(e) => { 
-                                  e.stopPropagation(); 
-                                  setConfirmation({ id: lead.id, type: 'delete-lead', name: `${lead.firstName} ${lead.lastName}` });
-                                }}
-                                className="p-1.5 hover:bg-red-600 hover:text-white transition-all rounded-none"
-                                title="Delete"
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            )
-                          )}
-                        </div>
-                      </motion.div>
-                    ))
-                  )}
-                </AnimatePresence>
+                  <div className="divide-y divide-line/10">
+                    <AnimatePresence mode="popLayout">
+                      {displayedLeads.length === 0 ? (
+                        <motion.div 
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          className="p-24 text-center"
+                        >
+                          <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                            <Users size={32} className="text-slate-300" />
+                          </div>
+                          <h3 className="text-lg font-bold text-slate-900">No leads found</h3>
+                          <p className="text-sm text-slate-500 mt-1">Try adjusting your filters or search terms.</p>
+                        </motion.div>
+                      ) : (
+                        displayedLeads.map((lead, idx) => (
+                          <motion.div 
+                            layout
+                            initial={{ opacity: 0, y: 10 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, scale: 0.95 }}
+                            key={lead.id} 
+                            className={cn(
+                              "grid grid-cols-[48px_1.5fr_100px_80px] sm:grid-cols-[48px_48px_1.5fr_1fr_100px_80px] md:grid-cols-[48px_48px_1.5fr_1fr_1fr_1fr_80px_100px] items-center data-row transition-all duration-200",
+                              selectedLeadId === lead.id ? "bg-primary/5" : "hover:bg-slate-50"
+                            )}
+                            onClick={() => setSelectedLeadId(lead.id)}
+                          >
+                            <div className="data-value flex justify-center" onClick={(e) => e.stopPropagation()}>
+                              <input 
+                                type="checkbox" 
+                                className="w-4 h-4 rounded border-line text-primary focus:ring-primary"
+                                checked={selectedLeadIds.includes(lead.id)}
+                                onChange={() => toggleLeadSelection(lead.id)}
+                              />
+                            </div>
+                            <div className="data-value text-center text-slate-400 font-mono text-xs hidden sm:block">{idx + 1}</div>
+                            <div className="data-value">
+                              <div className="font-bold text-slate-900 truncate">{lead.firstName} {lead.lastName}</div>
+                              <div className="text-[10px] text-slate-500 truncate md:hidden">{lead.company}</div>
+                            </div>
+                            <div className="data-value hidden md:block text-slate-600 truncate">{lead.company}</div>
+                            <div className="data-value font-bold text-slate-900 hidden sm:block">
+                              ${lead.value.toLocaleString()}
+                            </div>
+                            <div className="data-value hidden md:block">
+                              <span className={cn(
+                                "status-badge",
+                                lead.status === 'Closed Won' ? "border-emerald-200 text-emerald-700 bg-emerald-50" :
+                                lead.status === 'Closed Lost' ? "border-red-200 text-red-700 bg-red-50" :
+                                lead.status === 'New' ? "border-blue-200 text-blue-700 bg-blue-50" :
+                                "border-slate-200 text-slate-700 bg-slate-50"
+                              )}>
+                                {lead.status}
+                              </span>
+                            </div>
+                            <div className="data-value text-center">
+                              <div className={cn(
+                                "inline-flex items-center justify-center w-8 h-8 rounded-lg font-bold text-xs",
+                                lead.score > 70 ? "bg-emerald-100 text-emerald-700" :
+                                lead.score > 40 ? "bg-amber-100 text-amber-700" :
+                                "bg-slate-100 text-slate-700"
+                              )}>
+                                {lead.score}
+                              </div>
+                            </div>
+                            <div className="data-value flex justify-end pr-4 sm:pr-8">
+                              {activeViewId === 'trash' ? (
+                                userRole === 'admin' && (
+                                  <button 
+                                    onClick={(e) => { 
+                                      e.stopPropagation(); 
+                                      setConfirmation({ id: lead.id, type: 'restore-lead', name: `${lead.firstName} ${lead.lastName}` });
+                                    }}
+                                    className="p-2 hover:bg-primary/10 text-primary rounded-lg transition-all"
+                                    title="Restore"
+                                  >
+                                    <Undo2 size={16} />
+                                  </button>
+                                )
+                              ) : (
+                                userRole === 'admin' && (
+                                  <button 
+                                    onClick={(e) => { 
+                                      e.stopPropagation(); 
+                                      setConfirmation({ id: lead.id, type: 'delete-lead', name: `${lead.firstName} ${lead.lastName}` });
+                                    }}
+                                    className="p-2 hover:bg-danger/10 text-danger rounded-lg transition-all"
+                                    title="Delete"
+                                  >
+                                    <Trash2 size={16} />
+                                  </button>
+                                )
+                              )}
+                            </div>
+                          </motion.div>
+                        ))
+                      )}
+                    </AnimatePresence>
+                  </div>
+                </div>
               </div>
             </div>
           )}
@@ -903,7 +1069,7 @@ export default function App() {
       {(selectedCustomer || isAddingCustomer) && (
         <>
           <div 
-            className="fixed inset-0 bg-ink/50 backdrop-blur-sm z-40 lg:hidden"
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-40 lg:hidden"
             onClick={() => { 
               setSelectedCustomerId(null); 
               setIsAddingCustomer(false); 
@@ -911,12 +1077,22 @@ export default function App() {
               setCustomerEditDraft(null);
             }}
           />
-          <aside className="fixed inset-y-0 right-0 z-50 w-full sm:w-[500px] border-l border-line bg-bg flex flex-col shadow-2xl lg:relative lg:z-20">
-            <div className="p-6 border-b border-line flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <h2 className="font-serif italic text-xl">
-                  {isAddingCustomer ? 'Create New Customer' : 'Customer Details'}
-                </h2>
+          <aside className="fixed inset-y-0 right-0 z-50 w-full sm:w-[550px] border-l border-line bg-surface flex flex-col shadow-2xl lg:relative lg:z-20">
+            <div className="p-6 border-b border-line flex items-center justify-between bg-slate-50/50">
+              <div className="flex items-center gap-4">
+                <div className="w-12 h-12 bg-primary/10 text-primary flex items-center justify-center rounded-2xl text-xl font-bold border border-primary/20">
+                  {isAddingCustomer ? <Plus size={24} /> : (selectedCustomer?.firstName?.charAt(0) || 'C')}
+                </div>
+                <div>
+                  <h2 className="font-bold text-lg text-slate-900">
+                    {isAddingCustomer ? 'New Customer' : `${selectedCustomer?.firstName} ${selectedCustomer?.lastName}`}
+                  </h2>
+                  <p className="text-xs text-slate-500 font-medium">
+                    {isAddingCustomer ? 'Create a new customer record' : 'Customer Profile'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
                 {!isAddingCustomer && selectedCustomer && (
                   <div className="flex items-center gap-2">
                     {!isEditing ? (
@@ -925,24 +1101,24 @@ export default function App() {
                           setIsEditing(true);
                           setCustomerEditDraft(selectedCustomer);
                         }}
-                        className="flex items-center gap-1 text-[10px] uppercase font-bold tracking-widest px-2 py-1 hover:bg-ink/5 transition-colors border border-line"
+                        className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider px-4 py-2 hover:bg-slate-100 transition-all border border-line rounded-xl"
                       >
-                        Edit
+                        <Edit3 size={14} /> Edit
                       </button>
                     ) : (
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-2">
                         <button 
                           onClick={handleSaveCustomer}
-                          className="flex items-center gap-1 text-[10px] uppercase font-bold tracking-widest px-2 py-1 bg-ink text-bg hover:bg-ink/90 transition-colors"
+                          className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider px-4 py-2 bg-primary text-white hover:bg-primary-hover transition-all rounded-xl shadow-lg shadow-primary/20"
                         >
-                          Save
+                          <Save size={14} /> Save
                         </button>
                         <button 
                           onClick={() => {
                             setIsEditing(false);
                             setCustomerEditDraft(null);
                           }}
-                          className="flex items-center gap-1 text-[10px] uppercase font-bold tracking-widest px-2 py-1 border border-line hover:bg-ink/5 transition-colors"
+                          className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider px-4 py-2 border border-line hover:bg-slate-100 transition-all rounded-xl"
                         >
                           Cancel
                         </button>
@@ -950,179 +1126,209 @@ export default function App() {
                     )}
                   </div>
                 )}
+                <button 
+                  onClick={() => { 
+                    setSelectedCustomerId(null); 
+                    setIsAddingCustomer(false); 
+                    setIsEditing(false);
+                    setCustomerEditDraft(null);
+                  }}
+                  className="p-2 hover:bg-slate-100 rounded-xl transition-all text-slate-400"
+                >
+                  <X size={20} />
+                </button>
               </div>
-              <button 
-                onClick={() => { 
-                  setSelectedCustomerId(null); 
-                  setIsAddingCustomer(false); 
-                  setIsEditing(false);
-                  setCustomerEditDraft(null);
-                }}
-                className="p-2 hover:bg-ink/5 transition-colors"
-              >
-                <X size={20} />
-              </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-8 space-y-8">
-              <div className="grid grid-cols-2 gap-6">
-                <div className="space-y-1">
-                  <label className="col-header p-0 lowercase">First Name</label>
-                  <input 
-                    type="text" 
+            <div className="flex-1 overflow-y-auto p-8 space-y-8 bg-bg/30">
+              <div className="space-y-6">
+                <div className="grid grid-cols-2 gap-6">
+                  <div className="space-y-2">
+                    <label className="text-[11px] uppercase font-bold tracking-wider text-slate-400 ml-1">First Name</label>
+                    <input 
+                      type="text" 
+                      placeholder="John"
+                      className={cn(
+                        "w-full bg-surface border border-line rounded-xl px-4 py-2.5 outline-none transition-all",
+                        isEditing ? "focus:border-primary focus:ring-4 focus:ring-primary/5" : "bg-slate-50/50 cursor-default"
+                      )}
+                      value={isEditing ? (customerEditDraft?.firstName || '') : (selectedCustomer?.firstName || '')}
+                      onChange={(e) => {
+                        if (isEditing) setCustomerEditDraft({ ...customerEditDraft, firstName: e.target.value });
+                      }}
+                      readOnly={!isEditing}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-[11px] uppercase font-bold tracking-wider text-slate-400 ml-1">Last Name</label>
+                    <input 
+                      type="text" 
+                      placeholder="Doe"
+                      className={cn(
+                        "w-full bg-surface border border-line rounded-xl px-4 py-2.5 outline-none transition-all",
+                        isEditing ? "focus:border-primary focus:ring-4 focus:ring-primary/5" : "bg-slate-50/50 cursor-default"
+                      )}
+                      value={isEditing ? (customerEditDraft?.lastName || '') : (selectedCustomer?.lastName || '')}
+                      onChange={(e) => {
+                        if (isEditing) setCustomerEditDraft({ ...customerEditDraft, lastName: e.target.value });
+                      }}
+                      readOnly={!isEditing}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-[11px] uppercase font-bold tracking-wider text-slate-400 ml-1">Email Address</label>
+                  <div className="relative group">
+                    <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-primary transition-colors" size={16} />
+                    <input 
+                      type="email" 
+                      placeholder="john@example.com"
+                      className={cn(
+                        "w-full bg-surface border border-line rounded-xl pl-11 pr-4 py-2.5 outline-none transition-all",
+                        isEditing ? "focus:border-primary focus:ring-4 focus:ring-primary/5" : "bg-slate-50/50 cursor-default"
+                      )}
+                      value={isEditing ? (customerEditDraft?.email || '') : (selectedCustomer?.email || '')}
+                      onChange={(e) => {
+                        if (isEditing) setCustomerEditDraft({ ...customerEditDraft, email: e.target.value });
+                      }}
+                      readOnly={!isEditing}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-6">
+                  <div className="space-y-2">
+                    <label className="text-[11px] uppercase font-bold tracking-wider text-slate-400 ml-1">Phone</label>
+                    <div className="relative group">
+                      <Phone className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-primary transition-colors" size={16} />
+                      <input 
+                        type="text" 
+                        placeholder="+1 (555) 000-0000"
+                        className={cn(
+                          "w-full bg-surface border border-line rounded-xl pl-11 pr-4 py-2.5 outline-none transition-all",
+                          isEditing ? "focus:border-primary focus:ring-4 focus:ring-primary/5" : "bg-slate-50/50 cursor-default"
+                        )}
+                        value={isEditing ? (customerEditDraft?.phone || '') : (selectedCustomer?.phone || '')}
+                        onChange={(e) => {
+                          if (isEditing) setCustomerEditDraft({ ...customerEditDraft, phone: e.target.value });
+                        }}
+                        readOnly={!isEditing}
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-[11px] uppercase font-bold tracking-wider text-slate-400 ml-1">Status</label>
+                    <select 
+                      className={cn(
+                        "w-full bg-surface border border-line rounded-xl px-4 py-2.5 outline-none transition-all appearance-none",
+                        isEditing ? "focus:border-primary focus:ring-4 focus:ring-primary/5" : "bg-slate-50/50 cursor-default pointer-events-none"
+                      )}
+                      value={isEditing ? (customerEditDraft?.status || 'active') : (selectedCustomer?.status || 'active')}
+                      onChange={(e) => {
+                        if (isEditing) setCustomerEditDraft({ ...customerEditDraft, status: e.target.value as 'active' | 'inactive' });
+                      }}
+                      disabled={!isEditing}
+                    >
+                      <option value="active">Active</option>
+                      <option value="inactive">Inactive</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-[11px] uppercase font-bold tracking-wider text-slate-400 ml-1">Company</label>
+                  <div className="relative group">
+                    <Briefcase className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-primary transition-colors" size={16} />
+                    <input 
+                      type="text" 
+                      placeholder="Acme Corp"
+                      className={cn(
+                        "w-full bg-surface border border-line rounded-xl pl-11 pr-4 py-2.5 outline-none transition-all",
+                        isEditing ? "focus:border-primary focus:ring-4 focus:ring-primary/5" : "bg-slate-50/50 cursor-default"
+                      )}
+                      value={isEditing ? (customerEditDraft?.company || '') : (selectedCustomer?.company || '')}
+                      onChange={(e) => {
+                        if (isEditing) setCustomerEditDraft({ ...customerEditDraft, company: e.target.value });
+                      }}
+                      readOnly={!isEditing}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-[11px] uppercase font-bold tracking-wider text-slate-400 ml-1">Address</label>
+                  <div className="relative group">
+                    <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-primary transition-colors" size={16} />
+                    <input 
+                      type="text" 
+                      placeholder="123 Main St, City, Country"
+                      className={cn(
+                        "w-full bg-surface border border-line rounded-xl pl-11 pr-4 py-2.5 outline-none transition-all",
+                        isEditing ? "focus:border-primary focus:ring-4 focus:ring-primary/5" : "bg-slate-50/50 cursor-default"
+                      )}
+                      value={isEditing ? (customerEditDraft?.address || '') : (selectedCustomer?.address || '')}
+                      onChange={(e) => {
+                        if (isEditing) setCustomerEditDraft({ ...customerEditDraft, address: e.target.value });
+                      }}
+                      readOnly={!isEditing}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-[11px] uppercase font-bold tracking-wider text-slate-400 ml-1">Total Spend ($)</label>
+                  <div className="relative group">
+                    <DollarSign className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-primary transition-colors" size={16} />
+                    <input 
+                      type="number" 
+                      className={cn(
+                        "w-full bg-surface border border-line rounded-xl pl-11 pr-4 py-2.5 outline-none transition-all",
+                        isEditing ? "focus:border-primary focus:ring-4 focus:ring-primary/5" : "bg-slate-50/50 cursor-default"
+                      )}
+                      value={isEditing ? (customerEditDraft?.totalSpend || 0) : (selectedCustomer?.totalSpend || 0)}
+                      onChange={(e) => {
+                        if (isEditing) setCustomerEditDraft({ ...customerEditDraft, totalSpend: Number(e.target.value) });
+                      }}
+                      readOnly={!isEditing}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-[11px] uppercase font-bold tracking-wider text-slate-400 ml-1">Notes</label>
+                  <textarea 
+                    placeholder="Add any additional information about this customer..."
                     className={cn(
-                      "w-full bg-transparent border-b border-line/20 py-2 outline-none transition-colors",
-                      isEditing ? "focus:border-line" : "cursor-default"
+                      "w-full bg-surface border border-line rounded-xl p-4 outline-none transition-all min-h-[120px] resize-none",
+                      isEditing ? "focus:border-primary focus:ring-4 focus:ring-primary/5" : "bg-slate-50/50 cursor-default"
                     )}
-                    value={isEditing ? (customerEditDraft?.firstName || '') : (selectedCustomer?.firstName || '')}
+                    value={isEditing ? (customerEditDraft?.notes || '') : (selectedCustomer?.notes || '')}
                     onChange={(e) => {
-                      if (isEditing) setCustomerEditDraft({ ...customerEditDraft, firstName: e.target.value });
+                      if (isEditing) setCustomerEditDraft({ ...customerEditDraft, notes: e.target.value });
                     }}
                     readOnly={!isEditing}
                   />
                 </div>
-                <div className="space-y-1">
-                  <label className="col-header p-0 lowercase">Last Name</label>
-                  <input 
-                    type="text" 
-                    className={cn(
-                      "w-full bg-transparent border-b border-line/20 py-2 outline-none transition-colors",
-                      isEditing ? "focus:border-line" : "cursor-default"
-                    )}
-                    value={isEditing ? (customerEditDraft?.lastName || '') : (selectedCustomer?.lastName || '')}
-                    onChange={(e) => {
-                      if (isEditing) setCustomerEditDraft({ ...customerEditDraft, lastName: e.target.value });
-                    }}
-                    readOnly={!isEditing}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="col-header p-0 lowercase">Email Address</label>
-                <input 
-                  type="email" 
-                  className={cn(
-                    "w-full bg-transparent border-b border-line/20 py-2 outline-none transition-colors",
-                    isEditing ? "focus:border-line" : "cursor-default"
-                  )}
-                  value={isEditing ? (customerEditDraft?.email || '') : (selectedCustomer?.email || '')}
-                  onChange={(e) => {
-                    if (isEditing) setCustomerEditDraft({ ...customerEditDraft, email: e.target.value });
-                  }}
-                  readOnly={!isEditing}
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-6">
-                <div className="space-y-1">
-                  <label className="col-header p-0 lowercase">Phone</label>
-                  <input 
-                    type="text" 
-                    className={cn(
-                      "w-full bg-transparent border-b border-line/20 py-2 outline-none transition-colors",
-                      isEditing ? "focus:border-line" : "cursor-default"
-                    )}
-                    value={isEditing ? (customerEditDraft?.phone || '') : (selectedCustomer?.phone || '')}
-                    onChange={(e) => {
-                      if (isEditing) setCustomerEditDraft({ ...customerEditDraft, phone: e.target.value });
-                    }}
-                    readOnly={!isEditing}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="col-header p-0 lowercase">Status</label>
-                  <select 
-                    className={cn(
-                      "w-full bg-transparent border-b border-line/20 py-2 outline-none transition-colors appearance-none",
-                      isEditing ? "focus:border-line" : "cursor-default pointer-events-none"
-                    )}
-                    value={isEditing ? (customerEditDraft?.status || 'active') : (selectedCustomer?.status || 'active')}
-                    onChange={(e) => {
-                      if (isEditing) setCustomerEditDraft({ ...customerEditDraft, status: e.target.value as 'active' | 'inactive' });
-                    }}
-                    disabled={!isEditing}
-                  >
-                    <option value="active">Active</option>
-                    <option value="inactive">Inactive</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="col-header p-0 lowercase">Company</label>
-                <input 
-                  type="text" 
-                  className={cn(
-                    "w-full bg-transparent border-b border-line/20 py-2 outline-none transition-colors",
-                    isEditing ? "focus:border-line" : "cursor-default"
-                  )}
-                  value={isEditing ? (customerEditDraft?.company || '') : (selectedCustomer?.company || '')}
-                  onChange={(e) => {
-                    if (isEditing) setCustomerEditDraft({ ...customerEditDraft, company: e.target.value });
-                  }}
-                  readOnly={!isEditing}
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="col-header p-0 lowercase">Address</label>
-                <input 
-                  type="text" 
-                  className={cn(
-                    "w-full bg-transparent border-b border-line/20 py-2 outline-none transition-colors",
-                    isEditing ? "focus:border-line" : "cursor-default"
-                  )}
-                  value={isEditing ? (customerEditDraft?.address || '') : (selectedCustomer?.address || '')}
-                  onChange={(e) => {
-                    if (isEditing) setCustomerEditDraft({ ...customerEditDraft, address: e.target.value });
-                  }}
-                  readOnly={!isEditing}
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="col-header p-0 lowercase">Total Spend ($)</label>
-                <input 
-                  type="number" 
-                  className={cn(
-                    "w-full bg-transparent border-b border-line/20 py-2 outline-none transition-colors",
-                    isEditing ? "focus:border-line" : "cursor-default"
-                  )}
-                  value={isEditing ? (customerEditDraft?.totalSpend || 0) : (selectedCustomer?.totalSpend || 0)}
-                  onChange={(e) => {
-                    if (isEditing) setCustomerEditDraft({ ...customerEditDraft, totalSpend: Number(e.target.value) });
-                  }}
-                  readOnly={!isEditing}
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="col-header p-0 lowercase">Notes</label>
-                <textarea 
-                  className={cn(
-                    "w-full bg-transparent border border-line/20 p-4 outline-none transition-colors min-h-[100px] resize-none",
-                    isEditing ? "focus:border-line" : "cursor-default"
-                  )}
-                  value={isEditing ? (customerEditDraft?.notes || '') : (selectedCustomer?.notes || '')}
-                  onChange={(e) => {
-                    if (isEditing) setCustomerEditDraft({ ...customerEditDraft, notes: e.target.value });
-                  }}
-                  readOnly={!isEditing}
-                />
               </div>
 
               {!isAddingCustomer && selectedCustomer && (
-                <div className="pt-8 border-t border-line/10 space-y-2">
-                  <p className="text-[10px] font-mono opacity-30 uppercase">Customer Since: {format(new Date(selectedCustomer.createdAt), 'yyyy-MM-dd')}</p>
-                  <p className="text-[10px] font-mono opacity-30 uppercase">Last Updated: {format(new Date(selectedCustomer.updatedAt), 'yyyy-MM-dd HH:mm')}</p>
+                <div className="pt-8 border-t border-line space-y-4">
+                  <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                    <div className="flex items-center gap-2">
+                      <Calendar size={12} /> Customer Since: {format(new Date(selectedCustomer.createdAt), 'MMM d, yyyy')}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <History size={12} /> Updated: {formatDistanceToNow(new Date(selectedCustomer.updatedAt), { addSuffix: true })}
+                    </div>
+                  </div>
                   
                   {userRole === 'admin' && (
                     <button 
                       onClick={() => setConfirmation({ id: selectedCustomer.id, type: 'delete-customer', name: `${selectedCustomer.firstName} ${selectedCustomer.lastName}` })}
-                      className="mt-4 text-[10px] uppercase font-bold tracking-widest text-red-600 hover:underline"
+                      className="flex items-center gap-2 text-[10px] uppercase font-bold tracking-widest text-danger hover:underline transition-all"
                     >
-                      Delete Customer Record
+                      <Trash2 size={12} /> Permanently Delete Record
                     </button>
                   )}
                 </div>
@@ -1130,12 +1336,12 @@ export default function App() {
             </div>
 
             {isAddingCustomer && (
-              <div className="p-8 border-t border-line">
+              <div className="p-8 border-t border-line bg-surface">
                 <button 
                   onClick={handleSaveCustomer}
-                  className="w-full bg-ink text-bg py-4 font-bold uppercase tracking-widest hover:opacity-90 transition-all shadow-[8px_8px_0px_0px_rgba(20,20,20,0.2)] active:translate-x-1 active:translate-y-1 active:shadow-none"
+                  className="w-full bg-primary text-white py-4 rounded-2xl font-bold uppercase tracking-widest hover:bg-primary-hover transition-all shadow-lg shadow-primary/20 active:scale-[0.98]"
                 >
-                  Create Customer
+                  Create Customer Record
                 </button>
               </div>
             )}
@@ -1147,7 +1353,7 @@ export default function App() {
       {(selectedLead || isAddingLead) && (
         <>
           <div 
-            className="fixed inset-0 bg-ink/50 backdrop-blur-sm z-40 lg:hidden"
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-40 lg:hidden"
             onClick={() => { 
               setSelectedLeadId(null); 
               setIsAddingLead(false); 
@@ -1155,288 +1361,367 @@ export default function App() {
               setEditDraft(null);
             }}
           />
-          <aside className="fixed inset-y-0 right-0 z-50 w-full sm:w-[500px] border-l border-line bg-bg flex flex-col shadow-2xl lg:relative lg:z-20">
-            <div className="p-6 border-b border-line flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <h2 className="font-serif italic text-xl">
-                {isAddingLead ? 'Create New Lead' : 'Lead Details'}
-              </h2>
-              {!isAddingLead && selectedLead && (
-                <div className="flex items-center gap-2">
-                  <div className="flex items-center gap-1.5 bg-ink text-bg px-2 py-0.5 text-[10px] font-mono font-bold">
-                    <Target size={10} />
-                    SCORE: {selectedLead.score}
-                  </div>
-                  {!isEditing ? (
-                    <button 
-                      onClick={handleStartEdit}
-                      className="flex items-center gap-1 text-[10px] uppercase font-bold tracking-widest px-2 py-1 hover:bg-ink/5 transition-colors border border-line"
-                    >
-                      Edit
-                    </button>
-                  ) : (
-                    <div className="flex items-center gap-1">
-                      <button 
-                        onClick={handleSaveEdit}
-                        className="flex items-center gap-1 text-[10px] uppercase font-bold tracking-widest px-2 py-1 bg-ink text-bg hover:bg-ink/90 transition-colors"
-                      >
-                        Save
-                      </button>
-                      <button 
-                        onClick={handleCancelEdit}
-                        className="flex items-center gap-1 text-[10px] uppercase font-bold tracking-widest px-2 py-1 border border-line hover:bg-ink/5 transition-colors"
-                      >
-                        Cancel
-                      </button>
+          <aside className="fixed inset-y-0 right-0 z-50 w-full sm:w-[650px] border-l border-line bg-surface flex flex-col shadow-2xl lg:relative lg:z-20">
+            <div className="p-6 border-b border-line flex items-center justify-between bg-slate-50/50">
+              <div className="flex items-center gap-4">
+                <div className="w-12 h-12 bg-primary/10 text-primary flex items-center justify-center rounded-2xl text-xl font-bold border border-primary/20">
+                  {isAddingLead ? <Plus size={24} /> : (selectedLead?.firstName?.charAt(0) || 'L')}
+                </div>
+                <div>
+                  <h2 className="font-bold text-lg text-slate-900">
+                    {isAddingLead ? 'New Lead' : `${selectedLead?.firstName} ${selectedLead?.lastName}`}
+                  </h2>
+                  <p className="text-xs text-slate-500 font-medium">
+                    {isAddingLead ? 'Create a new lead opportunity' : 'Lead Opportunity'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {!isAddingLead && selectedLead && (
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5 bg-primary/10 text-primary px-3 py-1 rounded-full text-[10px] font-bold border border-primary/20">
+                      <Target size={12} />
+                      SCORE: {selectedLead.score}
                     </div>
+                    {!isEditing ? (
+                      <button 
+                        onClick={handleStartEdit}
+                        className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider px-4 py-2 hover:bg-slate-100 transition-all border border-line rounded-xl"
+                      >
+                        <Edit3 size={14} /> Edit
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <button 
+                          onClick={handleSaveEdit}
+                          className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider px-4 py-2 bg-primary text-white hover:bg-primary-hover transition-all rounded-xl shadow-lg shadow-primary/20"
+                        >
+                          <Save size={14} /> Save
+                        </button>
+                        <button 
+                          onClick={handleCancelEdit}
+                          className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider px-4 py-2 border border-line hover:bg-slate-100 transition-all rounded-xl"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+                <button 
+                  onClick={() => { 
+                    setSelectedLeadId(null); 
+                    setIsAddingLead(false); 
+                    setIsEditing(false);
+                    setEditDraft(null);
+                  }}
+                  className="p-2 hover:bg-slate-100 rounded-xl transition-all text-slate-400"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-8 space-y-10 bg-bg/30">
+              {/* Basic Info Section */}
+              <section className="space-y-6">
+                <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-slate-400 mb-4">
+                  <User size={14} /> Basic Information
+                </div>
+                
+                <div className="grid grid-cols-2 gap-6">
+                  <div className="space-y-2">
+                    <label className="text-[11px] uppercase font-bold tracking-wider text-slate-400 ml-1">First Name</label>
+                    <input 
+                      type="text" 
+                      placeholder="Jane"
+                      className={cn(
+                        "w-full bg-surface border border-line rounded-xl px-4 py-2.5 outline-none transition-all",
+                        isEditing ? "focus:border-primary focus:ring-4 focus:ring-primary/5" : "bg-slate-50/50 cursor-default"
+                      )}
+                      value={isEditing ? (editDraft?.firstName || '') : (selectedLead?.firstName || '')}
+                      onChange={(e) => {
+                        if (isEditing) setEditDraft({ ...editDraft, firstName: e.target.value });
+                      }}
+                      readOnly={!isEditing}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-[11px] uppercase font-bold tracking-wider text-slate-400 ml-1">Last Name</label>
+                    <input 
+                      type="text" 
+                      placeholder="Smith"
+                      className={cn(
+                        "w-full bg-surface border border-line rounded-xl px-4 py-2.5 outline-none transition-all",
+                        isEditing ? "focus:border-primary focus:ring-4 focus:ring-primary/5" : "bg-slate-50/50 cursor-default"
+                      )}
+                      value={isEditing ? (editDraft?.lastName || '') : (selectedLead?.lastName || '')}
+                      onChange={(e) => {
+                        if (isEditing) setEditDraft({ ...editDraft, lastName: e.target.value });
+                      }}
+                      readOnly={!isEditing}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-[11px] uppercase font-bold tracking-wider text-slate-400 ml-1">Email Address</label>
+                  <div className="relative group">
+                    <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-primary transition-colors" size={16} />
+                    <input 
+                      type="email" 
+                      placeholder="jane@company.com"
+                      className={cn(
+                        "w-full bg-surface border border-line rounded-xl pl-11 pr-4 py-2.5 outline-none transition-all",
+                        isEditing ? "focus:border-primary focus:ring-4 focus:ring-primary/5" : "bg-slate-50/50 cursor-default"
+                      )}
+                      value={isEditing ? (editDraft?.email || '') : (selectedLead?.email || '')}
+                      onChange={(e) => {
+                        if (isEditing) setEditDraft({ ...editDraft, email: e.target.value });
+                      }}
+                      readOnly={!isEditing}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-6">
+                  <div className="space-y-2">
+                    <label className="text-[11px] uppercase font-bold tracking-wider text-slate-400 ml-1">Company</label>
+                    <div className="relative group">
+                      <Briefcase className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-primary transition-colors" size={16} />
+                      <input 
+                        type="text" 
+                        placeholder="Tech Solutions Inc"
+                        className={cn(
+                          "w-full bg-surface border border-line rounded-xl pl-11 pr-4 py-2.5 outline-none transition-all",
+                          isEditing ? "focus:border-primary focus:ring-4 focus:ring-primary/5" : "bg-slate-50/50 cursor-default"
+                        )}
+                        value={isEditing ? (editDraft?.company || '') : (selectedLead?.company || '')}
+                        onChange={(e) => {
+                          if (isEditing) setEditDraft({ ...editDraft, company: e.target.value });
+                        }}
+                        readOnly={!isEditing}
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-[11px] uppercase font-bold tracking-wider text-slate-400 ml-1">Status</label>
+                    <select 
+                      className={cn(
+                        "w-full bg-surface border border-line rounded-xl px-4 py-2.5 outline-none transition-all appearance-none",
+                        isEditing ? "focus:border-primary focus:ring-4 focus:ring-primary/5" : "bg-slate-50/50 cursor-default pointer-events-none"
+                      )}
+                      value={isEditing ? (editDraft?.status || 'New') : (selectedLead?.status || 'New')}
+                      onChange={(e) => {
+                        if (isEditing) setEditDraft({ ...editDraft, status: e.target.value as LeadStatus });
+                      }}
+                      disabled={!isEditing}
+                    >
+                      <option value="New">New</option>
+                      <option value="Contacted">Contacted</option>
+                      <option value="Qualified">Qualified</option>
+                      <option value="Proposal">Proposal</option>
+                      <option value="Negotiation">Negotiation</option>
+                      <option value="Closed Won">Closed Won</option>
+                      <option value="Closed Lost">Closed Lost</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-[11px] uppercase font-bold tracking-wider text-slate-400 ml-1">Value ($)</label>
+                  <div className="relative group">
+                    <DollarSign className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-primary transition-colors" size={16} />
+                    <input 
+                      type="number" 
+                      className={cn(
+                        "w-full bg-surface border border-line rounded-xl pl-11 pr-4 py-2.5 outline-none transition-all",
+                        isEditing ? "focus:border-primary focus:ring-4 focus:ring-primary/5" : "bg-slate-50/50 cursor-default"
+                      )}
+                      value={isEditing ? (editDraft?.value || 0) : (selectedLead?.value || 0)}
+                      onChange={(e) => {
+                        if (isEditing) setEditDraft({ ...editDraft, value: Number(e.target.value) });
+                      }}
+                      readOnly={!isEditing}
+                    />
+                  </div>
+                </div>
+              </section>
+
+              {/* Tasks Section */}
+              {!isAddingLead && selectedLead && (
+                <section className="space-y-6">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-slate-400">
+                      <CheckSquare size={14} /> Tasks & Follow-ups
+                    </div>
+                    <span className="text-[10px] font-bold bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full">
+                      {(selectedLead.tasks || []).filter(t => !t.completed).length} Pending
+                    </span>
+                  </div>
+
+                  <div className="space-y-3">
+                    {(selectedLead.tasks || []).map(task => {
+                      const overdue = task.dueDate && !task.completed && isOverdue(task.dueDate);
+                      return (
+                        <div key={task.id} className={cn(
+                          "group flex items-start gap-3 p-4 rounded-2xl border transition-all",
+                          task.completed ? "bg-slate-50/50 border-line opacity-60" : "bg-surface border-line hover:border-primary/30 hover:shadow-md",
+                          overdue && "border-danger/20 bg-danger/5"
+                        )}>
+                          <button 
+                            onClick={() => toggleTask(selectedLead.id, task.id)}
+                            className={cn(
+                              "mt-0.5 w-5 h-5 rounded-lg border-2 flex items-center justify-center transition-all",
+                              task.completed ? "bg-primary border-primary text-white" : "border-slate-300 hover:border-primary"
+                            )}
+                          >
+                            {task.completed && <Check size={12} strokeWidth={3} />}
+                          </button>
+                          <div className="flex-1 min-w-0">
+                            <p className={cn(
+                              "text-sm font-medium transition-all",
+                              task.completed ? "line-through text-slate-400" : "text-slate-700"
+                            )}>
+                              {task.title}
+                            </p>
+                            {task.dueDate && (
+                              <div className={cn(
+                                "flex items-center gap-1.5 mt-1 text-[10px] font-bold uppercase tracking-wider",
+                                overdue ? "text-danger" : "text-slate-400"
+                              )}>
+                                <Calendar size={10} />
+                                Due: {format(new Date(task.dueDate), 'MMM d, yyyy')}
+                                {overdue && <span className="ml-1 px-1.5 py-0.5 bg-danger text-white rounded-md text-[8px]">Overdue</span>}
+                              </div>
+                            )}
+                          </div>
+                          <button 
+                            onClick={() => deleteTask(selectedLead.id, task.id)}
+                            className="opacity-0 group-hover:opacity-100 p-1.5 hover:bg-danger/10 text-danger rounded-lg transition-all"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      );
+                    })}
+
+                    <div className="pt-2">
+                      <div className="flex gap-2">
+                        <div className="flex-1 space-y-2">
+                          <input 
+                            type="text" 
+                            placeholder="Add a new task..."
+                            className="w-full bg-surface border border-line rounded-xl px-4 py-2.5 text-sm outline-none focus:border-primary transition-all"
+                            value={newTaskTitle}
+                            onChange={(e) => setNewTaskTitle(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && newTaskTitle) {
+                                addTask(selectedLead.id, newTaskTitle, newTaskDueDate || null);
+                                setNewTaskTitle('');
+                                setNewTaskDueDate('');
+                              }
+                            }}
+                          />
+                          <div className="flex items-center gap-2">
+                            <div className="relative flex-1">
+                              <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
+                              <input 
+                                type="date"
+                                className="w-full bg-surface border border-line rounded-xl pl-9 pr-4 py-2 text-xs outline-none focus:border-primary transition-all"
+                                value={newTaskDueDate}
+                                onChange={(e) => setNewTaskDueDate(e.target.value)}
+                              />
+                            </div>
+                            <button 
+                              onClick={() => {
+                                if (newTaskTitle) {
+                                  addTask(selectedLead.id, newTaskTitle, newTaskDueDate || null);
+                                  setNewTaskTitle('');
+                                  setNewTaskDueDate('');
+                                }
+                              }}
+                              disabled={!newTaskTitle.trim()}
+                              className="bg-primary text-white px-6 py-2 rounded-xl text-xs font-bold uppercase tracking-widest hover:bg-primary-hover disabled:opacity-50 transition-all shadow-md shadow-primary/10"
+                            >
+                              Add Task
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              )}
+
+              {/* Activity Section */}
+              {!isAddingLead && selectedLead && (
+                <section className="space-y-6">
+                  <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-slate-400">
+                    <History size={14} /> Activity History
+                  </div>
+                  
+                  <div className="relative space-y-6 before:absolute before:inset-y-0 before:left-4 before:w-px before:bg-line">
+                    {(selectedLead.activities || []).map((activity, idx) => (
+                      <div key={idx} className="relative pl-10">
+                        <div className="absolute left-2 top-1 w-4 h-4 rounded-full bg-surface border-2 border-primary z-10 shadow-sm" />
+                        <div className="bg-surface border border-line p-4 rounded-2xl shadow-sm hover:shadow-md transition-all">
+                          <div className="flex items-center justify-between mb-1">
+                            <span className="text-[10px] font-bold uppercase tracking-widest text-primary">
+                              {activity.type}
+                            </span>
+                            <span className="text-[10px] font-medium text-slate-400">
+                              {formatDistanceToNow(new Date(activity.timestamp), { addSuffix: true })}
+                            </span>
+                          </div>
+                          <p className="text-sm text-slate-600 leading-relaxed">
+                            {activity.description}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Footer Info */}
+              {!isAddingLead && selectedLead && (
+                <div className="pt-8 border-t border-line space-y-4">
+                  <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                    <div className="flex items-center gap-2">
+                      <Calendar size={12} /> Created: {format(new Date(selectedLead.createdAt), 'MMM d, yyyy')}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <History size={12} /> Last Update: {formatDistanceToNow(new Date(selectedLead.updatedAt), { addSuffix: true })}
+                    </div>
+                  </div>
+                  
+                  {userRole === 'admin' && (
+                    <button 
+                      onClick={() => setConfirmation({ id: selectedLead.id, type: 'delete-lead', name: `${selectedLead.firstName} ${selectedLead.lastName}` })}
+                      className="flex items-center gap-2 text-[10px] uppercase font-bold tracking-widest text-danger hover:underline transition-all"
+                    >
+                      <Trash2 size={12} /> Permanently Delete Opportunity
+                    </button>
                   )}
                 </div>
               )}
             </div>
-            <button 
-              onClick={() => { 
-                setSelectedLeadId(null); 
-                setIsAddingLead(false); 
-                setIsEditing(false);
-                setEditDraft(null);
-              }}
-              className="p-2 hover:bg-ink/5 transition-colors"
-            >
-              <X size={20} />
-            </button>
-          </div>
 
-          <div className="flex-1 overflow-y-auto p-8 space-y-8">
-            <div className="grid grid-cols-2 gap-6">
-              <div className="space-y-1">
-                <label className="col-header p-0 lowercase">First Name</label>
-                <input 
-                  type="text" 
-                  className={cn(
-                    "w-full bg-transparent border-b border-line/20 py-2 outline-none transition-colors",
-                    isEditing ? "focus:border-line" : "cursor-default"
-                  )}
-                  value={isEditing ? (editDraft?.firstName || '') : (selectedLead?.firstName || '')}
-                  onChange={(e) => {
-                    if (isEditing) setEditDraft({ ...editDraft, firstName: e.target.value });
-                  }}
-                  readOnly={!isEditing}
-                  id="firstName"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="col-header p-0 lowercase">Last Name</label>
-                <input 
-                  type="text" 
-                  className={cn(
-                    "w-full bg-transparent border-b border-line/20 py-2 outline-none transition-colors",
-                    isEditing ? "focus:border-line" : "cursor-default"
-                  )}
-                  value={isEditing ? (editDraft?.lastName || '') : (selectedLead?.lastName || '')}
-                  onChange={(e) => {
-                    if (isEditing) setEditDraft({ ...editDraft, lastName: e.target.value });
-                  }}
-                  readOnly={!isEditing}
-                  id="lastName"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <label className="col-header p-0 lowercase">Email Address</label>
-              <input 
-                type="email" 
-                className={cn(
-                  "w-full bg-transparent border-b border-line/20 py-2 outline-none transition-colors",
-                  isEditing ? "focus:border-line" : "cursor-default"
-                )}
-                value={isEditing ? (editDraft?.email || '') : (selectedLead?.email || '')}
-                onChange={(e) => {
-                  if (isEditing) setEditDraft({ ...editDraft, email: e.target.value });
-                }}
-                readOnly={!isEditing}
-                id="email"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="col-header p-0 lowercase">Company</label>
-              <input 
-                type="text" 
-                className={cn(
-                  "w-full bg-transparent border-b border-line/20 py-2 outline-none transition-colors",
-                  isEditing ? "focus:border-line" : "cursor-default"
-                )}
-                value={isEditing ? (editDraft?.company || '') : (selectedLead?.company || '')}
-                onChange={(e) => {
-                  if (isEditing) setEditDraft({ ...editDraft, company: e.target.value });
-                }}
-                readOnly={!isEditing}
-                id="company"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-6">
-              <div className="space-y-1">
-                <label className="col-header p-0 lowercase">Value ($)</label>
-                <input 
-                  type="number" 
-                  className={cn(
-                    "w-full bg-transparent border-b border-line/20 py-2 outline-none transition-colors",
-                    isEditing ? "focus:border-line" : "cursor-default"
-                  )}
-                  value={isEditing ? (editDraft?.value || 0) : (selectedLead?.value || 0)}
-                  onChange={(e) => {
-                    if (isEditing) setEditDraft({ ...editDraft, value: Number(e.target.value) });
-                  }}
-                  readOnly={!isEditing}
-                  id="value"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="col-header p-0 lowercase">Status</label>
-                <select 
-                  className={cn(
-                    "w-full bg-transparent border-b border-line/20 py-2 outline-none transition-colors appearance-none",
-                    isEditing ? "focus:border-line" : "cursor-default pointer-events-none"
-                  )}
-                  value={isEditing ? (editDraft?.status || 'New') : (selectedLead?.status || 'New')}
-                  onChange={(e) => {
-                    if (isEditing) setEditDraft({ ...editDraft, status: e.target.value as LeadStatus });
-                  }}
-                  disabled={!isEditing}
-                  id="status"
+            {isAddingLead && (
+              <div className="p-8 border-t border-line bg-surface">
+                <button 
+                  onClick={handleSaveEdit}
+                  className="w-full bg-primary text-white py-4 rounded-2xl font-bold uppercase tracking-widest hover:bg-primary-hover transition-all shadow-lg shadow-primary/20 active:scale-[0.98]"
                 >
-                  <option value="New">New</option>
-                  <option value="Contacted">Contacted</option>
-                  <option value="Qualified">Qualified</option>
-                  <option value="Proposal">Proposal</option>
-                  <option value="Negotiation">Negotiation</option>
-                  <option value="Closed Won">Closed Won</option>
-                  <option value="Closed Lost">Closed Lost</option>
-                </select>
-              </div>
-            </div>
-
-            {!isAddingLead && selectedLead && (
-              <div className="space-y-4">
-                <div className="flex items-center gap-2 border-b border-line pb-2">
-                  <CheckSquare size={14} className="opacity-40" />
-                  <h3 className="text-[10px] uppercase font-bold tracking-widest opacity-40">Tasks</h3>
-                </div>
-                <div className="space-y-2">
-                  {(selectedLead.tasks || []).map(task => (
-                    <div key={task.id} className="flex items-center gap-3 group">
-                      <input 
-                        type="checkbox" 
-                        checked={task.completed}
-                        onChange={() => toggleTask(selectedLead.id, task.id)}
-                        className="accent-ink"
-                      />
-                      <span className={cn("text-sm", task.completed && "line-through opacity-30")}>{task.title}</span>
-                    </div>
-                  ))}
-                  <div className="flex gap-2 mt-4">
-                    <input 
-                      type="text" 
-                      placeholder="Add a task..."
-                      className="flex-1 bg-transparent border-b border-line/20 py-1 text-xs outline-none focus:border-line"
-                      value={newTaskTitle}
-                      onChange={(e) => setNewTaskTitle(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && newTaskTitle) {
-                          addTask(selectedLead.id, newTaskTitle);
-                          setNewTaskTitle('');
-                        }
-                      }}
-                    />
-                    <button 
-                      onClick={() => {
-                        if (newTaskTitle) {
-                          addTask(selectedLead.id, newTaskTitle);
-                          setNewTaskTitle('');
-                        }
-                      }}
-                      className="p-1 hover:bg-ink hover:text-bg transition-all"
-                    >
-                      <Plus size={14} />
-                    </button>
-                  </div>
-                </div>
+                  Create Lead Opportunity
+                </button>
               </div>
             )}
+          </aside>
 
-            <div className="space-y-1">
-              <label className="col-header p-0 lowercase">Notes</label>
-              <textarea 
-                className={cn(
-                  "w-full bg-transparent border border-line/20 p-4 outline-none transition-colors min-h-[100px] resize-none",
-                  isEditing ? "focus:border-line" : "cursor-default"
-                )}
-                value={isEditing ? (editDraft?.notes || '') : (selectedLead?.notes || '')}
-                onChange={(e) => {
-                  if (isEditing) setEditDraft({ ...editDraft, notes: e.target.value });
-                }}
-                readOnly={!isEditing}
-                id="notes"
-              />
-            </div>
-
-            {!isAddingLead && selectedLead && (
-              <div className="space-y-4">
-                <div className="flex items-center gap-2 border-b border-line pb-2">
-                  <History size={14} className="opacity-40" />
-                  <h3 className="text-[10px] uppercase font-bold tracking-widest opacity-40">Activity Timeline</h3>
-                </div>
-                <div className="space-y-4">
-                  {(selectedLead.activities || []).slice().reverse().map((activity) => (
-                    <div key={activity.id} className="relative pl-4 border-l border-line/20">
-                      <div className="absolute -left-[5px] top-1 w-2 h-2 bg-ink rounded-full" />
-                      <p className="text-xs font-medium leading-tight">{activity.description}</p>
-                      <p className="text-[10px] opacity-30 mt-1">{formatDistanceToNow(new Date(activity.timestamp), { addSuffix: true })}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {!isAddingLead && selectedLead && (
-              <div className="pt-8 border-t border-line/10 space-y-2">
-                <p className="text-[10px] font-mono opacity-30 uppercase">Created: {format(new Date(selectedLead.createdAt), 'yyyy-MM-dd HH:mm')}</p>
-                <p className="text-[10px] font-mono opacity-30 uppercase">Last Sync: {format(new Date(selectedLead.updatedAt), 'yyyy-MM-dd HH:mm')}</p>
-              </div>
-            )}
-          </div>
-
-          {isAddingLead && (
-            <div className="p-8 border-t border-line">
-              <button 
-                onClick={() => {
-                  if (editDraft?.firstName && editDraft?.lastName) {
-                    const newLead = addLead({ 
-                      firstName: editDraft.firstName, 
-                      lastName: editDraft.lastName, 
-                      email: editDraft.email || '', 
-                      phone: '', 
-                      company: editDraft.company || '', 
-                      value: editDraft.value || 0, 
-                      status: (editDraft.status as LeadStatus) || 'New', 
-                      notes: editDraft.notes || '' 
-                    });
-                    setIsAddingLead(false);
-                    setSelectedLeadId(newLead.id);
-                    toast.success(`Lead created: ${editDraft.firstName} ${editDraft.lastName}`);
-                  }
-                }}
-                className="w-full bg-ink text-bg py-3 font-bold hover:opacity-90 transition-opacity flex items-center justify-center gap-2"
-              >
-                <Save size={18} /> CREATE LEAD
-              </button>
-            </div>
-          )}
-        </aside>
-      </>
-    )}
+        </>
+      )}
 
       {/* Smart View Modal */}
       {isAddingView && (

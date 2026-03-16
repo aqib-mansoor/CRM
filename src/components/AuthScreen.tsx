@@ -1,14 +1,10 @@
 import React, { useState } from 'react';
-import { 
-  signInWithEmailAndPassword, 
-  createUserWithEmailAndPassword,
-  updateProfile
-} from 'firebase/auth';
-import { auth } from '../firebase';
+import { useAuth } from '../contexts/AuthContext';
 import { Mail, Lock, User, ArrowRight, Loader2 } from 'lucide-react';
-import { Toaster, toast } from 'sonner';
+import { toast } from 'sonner';
 
 export function AuthScreen() {
+  const { login, signup } = useAuth();
   const [isLogin, setIsLogin] = useState(true);
   const [loading, setLoading] = useState(false);
   const [email, setEmail] = useState('');
@@ -20,14 +16,16 @@ export function AuthScreen() {
     setLoading(true);
 
     try {
+      // Mock delay
+      await new Promise(resolve => setTimeout(resolve, 500));
+      
       if (isLogin) {
-        await signInWithEmailAndPassword(auth, email, password);
-        toast.success('Welcome back!');
+        login(email, password);
       } else {
-        const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-        await updateProfile(userCredential.user, { displayName: name });
-        toast.success('Account created successfully!');
+        signup(email, password, name);
       }
+      
+      toast.success(isLogin ? 'Welcome back!' : 'Account created successfully!');
     } catch (error: any) {
       toast.error(error.message || 'Authentication failed');
     } finally {

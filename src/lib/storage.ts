@@ -13,6 +13,7 @@ export function loadState(): CRMState {
     return {
       version: CURRENT_SCHEMA_VERSION,
       leads: [],
+      customers: [],
       smartViews: [
         {
           id: 'all',
@@ -33,6 +34,34 @@ export function loadState(): CRMState {
   }
 
   let data = JSON.parse(saved);
+
+  // Ensure default smart views exist
+  const defaultViews = [
+    {
+      id: 'all',
+      name: 'All Leads',
+      filters: [],
+      sortBy: 'updatedAt',
+      sortOrder: 'desc'
+    },
+    {
+      id: 'high-value',
+      name: 'High Value (> $5k)',
+      filters: [{ field: 'value', operator: 'greaterThan', value: 5000 }],
+      sortBy: 'value',
+      sortOrder: 'desc'
+    }
+  ];
+
+  if (!data.smartViews) {
+    data.smartViews = defaultViews;
+  } else {
+    defaultViews.forEach(dv => {
+      if (!data.smartViews.find((v: any) => v.id === dv.id)) {
+        data.smartViews.push(dv);
+      }
+    });
+  }
 
   // Migration Logic
   while (data.version < CURRENT_SCHEMA_VERSION) {

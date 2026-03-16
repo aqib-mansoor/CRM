@@ -6,18 +6,18 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   --font-serif: "Cormorant Garamond", serif;
 
-  --color-bg: #F8FAFC;
+  --color-bg: #F1F5F9;
   --color-surface: #FFFFFF;
-  --color-ink: #0F172A;
+  --color-ink: #1E293B;
   --color-line: #E2E8F0;
   
-  --color-primary: #6366F1;
-  --color-primary-hover: #4F46E5;
+  --color-primary: #4F46E5;
+  --color-primary-hover: #4338CA;
   
-  --color-success: #10B981;
-  --color-warning: #F59E0B;
-  --color-danger: #EF4444;
-  --color-info: #3B82F6;
+  --color-success: #059669;
+  --color-warning: #D97706;
+  --color-danger: #DC2626;
+  --color-info: #2563EB;
 }
 
 @layer base {
@@ -26,22 +26,26 @@
   }
 }
 
+.card {
+  @apply bg-surface border border-line rounded-2xl shadow-sm transition-all duration-200;
+}
+
 .data-row {
-  @apply transition-all duration-200 cursor-pointer border-b border-line/50 hover:bg-slate-50 border-l-4 border-l-transparent;
+  @apply transition-all duration-200 cursor-pointer border-b border-line/50 hover:bg-slate-50/80;
 }
 
 .data-row.selected {
-  @apply bg-primary/5 border-l-primary;
+  @apply bg-primary/5;
 }
 
 .col-header {
-  @apply font-sans font-bold text-[10px] text-slate-400 uppercase tracking-widest py-3 px-4;
+  @apply font-sans font-semibold text-[11px] text-slate-500 uppercase tracking-wider py-4 px-6;
 }
 
 .data-value {
-  @apply text-sm py-4 px-4;
+  @apply text-sm py-5 px-6;
 }
 
 .status-badge {
-  @apply px-2 py-0.5 text-[10px] font-bold uppercase rounded-full border;
+  @apply px-3 py-1 text-[10px] font-bold uppercase rounded-full border shadow-sm;
 }

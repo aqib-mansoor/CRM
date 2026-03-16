@@ -1,64 +1,31 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { CRMState, Lead, SmartView, CURRENT_SCHEMA_VERSION, Customer } from '../types';
-import { db, auth } from '../firebase';
-import { 
-  collection, 
-  onSnapshot, 
-  addDoc, 
-  updateDoc, 
-  deleteDoc, 
-  doc, 
-  query, 
-  where,
-  serverTimestamp,
-  orderBy,
-  setDoc
-} from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
+import { loadState, saveState } from '../lib/storage';
 
 export function useCRM() {
   const { profile } = useAuth();
   const [leads, setLeads] = useState<Lead[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
-  const [smartViews, setSmartViews] = useState<SmartView[]>([
-    { id: 'all', name: 'All Leads', filters: [], sortBy: 'updatedAt', sortOrder: 'desc' },
-    { id: 'high-value', name: 'High Value (>$5k)', filters: [{ field: 'value', operator: 'greaterThan', value: 5000 }], sortBy: 'value', sortOrder: 'desc' }
-  ]);
+  const [smartViews, setSmartViews] = useState<SmartView[]>([]);
   const [activeViewId, setActiveViewId] = useState<string>('all');
   const [loading, setLoading] = useState(true);
 
-  // Sync Leads from Firestore
+  // Load data from localStorage
   useEffect(() => {
-    if (!auth.currentUser) return;
-
-    const q = query(collection(db, 'leads'), orderBy('updatedAt', 'desc'));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const leadsData = snapshot.docs.map(doc => ({
-        ...doc.data(),
-        id: doc.id,
-      })) as Lead[];
-      setLeads(leadsData);
-      setLoading(false);
-    });
-
-    return () => unsubscribe();
+    const data = loadState();
+    setLeads(data.leads || []);
+    setCustomers(data.customers || []);
+    setSmartViews(data.smartViews || []);
+    setLoading(false);
   }, []);
 
-  // Sync Customers from Firestore
+  // Save data to localStorage whenever it changes
   useEffect(() => {
-    if (!auth.currentUser) return;
-
-    const q = query(collection(db, 'customers'), orderBy('updatedAt', 'desc'));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const customersData = snapshot.docs.map(doc => ({
-        ...doc.data(),
-        id: doc.id,
-      })) as Customer[];
-      setCustomers(customersData);
-    });
-
-    return () => unsubscribe();
-  }, []);
+    if (!loading) {
+      saveState({ leads, customers, smartViews, version: CURRENT_SCHEMA_VERSION });
+    }
+  }, [leads, customers, smartViews, loading]);
 
   const state: CRMState = useMemo(() => ({
     leads,
@@ -77,11 +44,13 @@ export function useCRM() {
 
     if (activeViewId === 'trash') {
       result = state.leads.filter(l => !!l.deletedAt);
-    } else {
+    } else if (activeViewId !== 'all' && activeView) {
       activeView.filters.forEach(f => {
         result = result.filter(l => {
           const val = l[f.field];
-          if (f.operator === 'equals') return val === f.value;
+          if (val === undefined || val === null) return false;
+          
+          if (f.operator === 'equals') return String(val).toLowerCase() === String(f.value).toLowerCase();
           if (f.operator === 'contains') return String(val).toLowerCase().includes(String(f.value).toLowerCase());
           if (f.operator === 'greaterThan') return Number(val) > Number(f.value);
           if (f.operator === 'lessThan') return Number(val) < Number(f.value);
@@ -91,10 +60,16 @@ export function useCRM() {
     }
 
     return result.sort((a, b) => {
-      const field = activeView.sortBy;
-      const order = activeView.sortOrder === 'asc' ? 1 : -1;
-      if (a[field]! < b[field]!) return -1 * order;
-      if (a[field]! > b[field]!) return 1 * order;
+      const field = activeView?.sortBy || 'updatedAt';
+      const order = activeView?.sortOrder === 'asc' ? 1 : -1;
+      const valA = a[field];
+      const valB = b[field];
+      
+      if (valA === undefined || valA === null) return 1;
+      if (valB === undefined || valB === null) return -1;
+      
+      if (valA < valB) return -1 * order;
+      if (valA > valB) return 1 * order;
       return 0;
     });
   }, [state.leads, activeView, activeViewId]);
@@ -112,10 +87,11 @@ export function useCRM() {
     return Math.min(100, Math.round(score));
   };
 
-  const addLead = useCallback(async (lead: Omit<Lead, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt' | 'activities' | 'tags' | 'tasks' | 'score'>) => {
+  const addLead = useCallback((lead: Omit<Lead, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt' | 'activities' | 'tags' | 'tasks' | 'score'>) => {
     const score = calculateScore(lead);
-    const newLeadData = {
+    const newLead: Lead = {
       ...lead,
+      id: crypto.randomUUID(),
       tags: [],
       activities: [{
         id: crypto.randomUUID(),
@@ -129,79 +105,98 @@ export function useCRM() {
       updatedAt: new Date().toISOString(),
       deletedAt: null,
     };
-    await addDoc(collection(db, 'leads'), newLeadData);
+    setLeads(prev => [newLead, ...prev]);
+    return newLead;
   }, []);
 
-  const updateLead = useCallback(async (id: string, updates: Partial<Lead>) => {
-    const leadRef = doc(db, 'leads', id);
-    const lead = leads.find(l => l.id === id);
-    if (!lead) return;
+  const updateLead = useCallback((id: string, updates: Partial<Lead>) => {
+    setLeads(prev => prev.map(lead => {
+      if (lead.id !== id) return lead;
 
-    const newActivities = [...(lead.activities || [])];
-    if (updates.status && updates.status !== lead.status) {
-      newActivities.push({
-        id: crypto.randomUUID(),
-        type: 'status_change',
-        description: `Status changed from ${lead.status} to ${updates.status}`,
-        timestamp: new Date().toISOString()
-      });
-    }
-    
-    const updatedData = {
-      ...updates,
-      activities: newActivities,
-      updatedAt: new Date().toISOString()
-    };
+      const newActivities = [...(lead.activities || [])];
+      if (updates.status && updates.status !== lead.status) {
+        newActivities.push({
+          id: crypto.randomUUID(),
+          type: 'status_change',
+          description: `Status changed from ${lead.status} to ${updates.status}`,
+          timestamp: new Date().toISOString()
+        });
+      }
+      
+      const updatedLead = {
+        ...lead,
+        ...updates,
+        activities: newActivities,
+        updatedAt: new Date().toISOString()
+      };
 
-    // Recalculate score if needed
-    if (updates.value !== undefined || updates.status) {
-      updatedData.score = calculateScore({ ...lead, ...updates });
-    }
+      if (updates.value !== undefined || updates.status) {
+        updatedLead.score = calculateScore(updatedLead);
+      }
 
-    await updateDoc(leadRef, updatedData);
-  }, [leads]);
-
-  const addTask = useCallback(async (leadId: string, title: string) => {
-    const lead = leads.find(l => l.id === leadId);
-    if (!lead) return;
-    const newTask = { id: crypto.randomUUID(), title, completed: false, dueDate: null };
-    await updateDoc(doc(db, 'leads', leadId), {
-      tasks: [...(lead.tasks || []), newTask],
-      updatedAt: new Date().toISOString()
-    });
-  }, [leads]);
-
-  const toggleTask = useCallback(async (leadId: string, taskId: string) => {
-    const lead = leads.find(l => l.id === leadId);
-    if (!lead) return;
-    const updatedTasks = lead.tasks.map(t => t.id === taskId ? { ...t, completed: !t.completed } : t);
-    await updateDoc(doc(db, 'leads', leadId), {
-      tasks: updatedTasks,
-      updatedAt: new Date().toISOString()
-    });
-  }, [leads]);
-
-  const bulkUpdateLeads = useCallback(async (ids: string[], updates: Partial<Lead>) => {
-    const promises = ids.map(id => updateDoc(doc(db, 'leads', id), { ...updates, updatedAt: new Date().toISOString() }));
-    await Promise.all(promises);
+      return updatedLead;
+    }));
   }, []);
 
-  const bulkDeleteLeads = useCallback(async (ids: string[]) => {
-    const promises = ids.map(id => updateDoc(doc(db, 'leads', id), { deletedAt: new Date().toISOString(), updatedAt: new Date().toISOString() }));
-    await Promise.all(promises);
+  const addTask = useCallback((leadId: string, title: string, dueDate: string | null = null) => {
+    setLeads(prev => prev.map(lead => {
+      if (lead.id !== leadId) return lead;
+      const newTask = { id: crypto.randomUUID(), title, completed: false, dueDate };
+      return {
+        ...lead,
+        tasks: [...(lead.tasks || []), newTask],
+        updatedAt: new Date().toISOString()
+      };
+    }));
   }, []);
 
-  const softDeleteLead = useCallback(async (id: string) => {
-    await updateLead(id, { deletedAt: new Date().toISOString() });
+  const toggleTask = useCallback((leadId: string, taskId: string) => {
+    setLeads(prev => prev.map(lead => {
+      if (lead.id !== leadId) return lead;
+      const updatedTasks = lead.tasks.map(t => t.id === taskId ? { ...t, completed: !t.completed } : t);
+      return {
+        ...lead,
+        tasks: updatedTasks,
+        updatedAt: new Date().toISOString()
+      };
+    }));
+  }, []);
+
+  const deleteTask = useCallback((leadId: string, taskId: string) => {
+    setLeads(prev => prev.map(lead => {
+      if (lead.id !== leadId) return lead;
+      const updatedTasks = lead.tasks.filter(t => t.id !== taskId);
+      return {
+        ...lead,
+        tasks: updatedTasks,
+        updatedAt: new Date().toISOString()
+      };
+    }));
+  }, []);
+
+  const bulkUpdateLeads = useCallback((ids: string[], updates: Partial<Lead>) => {
+    setLeads(prev => prev.map(lead => 
+      ids.includes(lead.id) ? { ...lead, ...updates, updatedAt: new Date().toISOString() } : lead
+    ));
+  }, []);
+
+  const bulkDeleteLeads = useCallback((ids: string[]) => {
+    setLeads(prev => prev.map(lead => 
+      ids.includes(lead.id) ? { ...lead, deletedAt: new Date().toISOString(), updatedAt: new Date().toISOString() } : lead
+    ));
+  }, []);
+
+  const softDeleteLead = useCallback((id: string) => {
+    updateLead(id, { deletedAt: new Date().toISOString() });
   }, [updateLead]);
 
-  const restoreLead = useCallback(async (id: string) => {
-    await updateLead(id, { deletedAt: null });
+  const restoreLead = useCallback((id: string) => {
+    updateLead(id, { deletedAt: null });
   }, [updateLead]);
 
-  const hardDeleteLead = useCallback(async (id: string) => {
+  const hardDeleteLead = useCallback((id: string) => {
     if (profile?.role !== 'admin') return;
-    await deleteDoc(doc(db, 'leads', id));
+    setLeads(prev => prev.filter(l => l.id !== id));
   }, [profile]);
 
   const addSmartView = useCallback((view: Omit<SmartView, 'id'>) => {
@@ -217,47 +212,48 @@ export function useCRM() {
   }, [activeViewId]);
 
   // Customer Management
-  const addCustomer = useCallback(async (customer: Omit<Customer, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>) => {
-    const newCustomerData = {
+  const addCustomer = useCallback((customer: Omit<Customer, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>) => {
+    const newCustomer: Customer = {
       ...customer,
+      id: crypto.randomUUID(),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       deletedAt: null,
     };
-    await addDoc(collection(db, 'customers'), newCustomerData);
+    setCustomers(prev => [newCustomer, ...prev]);
   }, []);
 
-  const updateCustomer = useCallback(async (id: string, updates: Partial<Customer>) => {
-    const customerRef = doc(db, 'customers', id);
-    await updateDoc(customerRef, {
-      ...updates,
-      updatedAt: new Date().toISOString()
-    });
+  const updateCustomer = useCallback((id: string, updates: Partial<Customer>) => {
+    setCustomers(prev => prev.map(c => 
+      c.id === id ? { ...c, ...updates, updatedAt: new Date().toISOString() } : c
+    ));
   }, []);
 
-  const softDeleteCustomer = useCallback(async (id: string) => {
-    await updateCustomer(id, { deletedAt: new Date().toISOString() });
+  const softDeleteCustomer = useCallback((id: string) => {
+    updateCustomer(id, { deletedAt: new Date().toISOString() });
   }, [updateCustomer]);
 
-  const restoreCustomer = useCallback(async (id: string) => {
-    await updateCustomer(id, { deletedAt: null });
+  const restoreCustomer = useCallback((id: string) => {
+    updateCustomer(id, { deletedAt: null });
   }, [updateCustomer]);
 
-  const hardDeleteCustomer = useCallback(async (id: string) => {
+  const hardDeleteCustomer = useCallback((id: string) => {
     if (profile?.role !== 'admin') return;
-    await deleteDoc(doc(db, 'customers', id));
+    setCustomers(prev => prev.filter(c => c.id !== id));
   }, [profile]);
 
   return {
     state,
     customers,
     activeViewId,
+    activeView,
     setActiveViewId,
     filteredLeads,
     addLead,
     updateLead,
     addTask,
     toggleTask,
+    deleteTask,
     bulkUpdateLeads,
     bulkDeleteLeads,
     softDeleteLead,
